@@ -6,8 +6,12 @@ import type { Habit, Resolution } from '../../domain/types'
 import { useLocalToday } from '../../hooks/useLocalToday'
 import { calculateHabitStreaks, recentLocalDates } from '../../domain/analytics'
 import { ErrorMessage } from '../../components/ErrorMessage'
+import { dailyHistory, describeRecurrence, isScheduled, nextScheduledDate, scheduleAt, type ScheduleVersion } from '../../domain/recurrence'
+import { ScheduleEditor } from './ScheduleEditor'
+import { draftFor, recurrenceFromDraft, type ScheduleDraft } from './scheduleDraft'
 
 export function HabitsPage() {
+  const today = useLocalToday()
   const [habits, setHabits] = useState<Habit[]>([])
   const [resolutions, setResolutions] = useState<Resolution[]>([])
   const [checkIns, setCheckIns] = useState<{ habitId: string; date: string; createdAt?: string }[]>([])
@@ -18,6 +22,8 @@ export function HabitsPage() {
   const [editing, setEditing] = useState<string>()
   const [showArchived, setShowArchived] = useState(false)
   const [error, setError] = useState('')
+  const [scheduleDraft, setScheduleDraft] = useState<ScheduleDraft>(() => draftFor(today))
+  const [originalSchedule, setOriginalSchedule] = useState<ScheduleDraft>()
 
   async function refresh() {
     const [h, r, c] = await Promise.all([repository.habits(), repository.resolutions(), repository.checkIns()])
@@ -37,11 +43,21 @@ export function HabitsPage() {
       return
     }
     try {
-      await repository.saveHabit({ title: title.trim(), description, ...(resolutionId ? { resolutionId } : {}) }, editing)
+      const recurrence = recurrenceFromDraft(scheduleDraft)
+      let schedule: ScheduleVersion | undefined
+      if (editing) {
+        const oldRule = originalSchedule && recurrenceFromDraft(originalSchedule)
+        if (JSON.stringify(oldRule) !== JSON.stringify(recurrence) || originalSchedule?.effectiveFrom !== scheduleDraft.effectiveFrom) {
+          schedule = { effectiveFrom: scheduleDraft.effectiveFrom, recurrence }
+        }
+      } else if (recurrence.kind !== 'daily' || recurrence.startDate || recurrence.endDate) {
+        schedule = { effectiveFrom: recurrence.startDate && recurrence.startDate < today ? recurrence.startDate : today, recurrence }
+      }
+      await repository.saveHabit({ title: title.trim(), description, ...(resolutionId ? { resolutionId } : {}) }, editing, schedule)
       reset()
       await refresh()
-    } catch {
-      setError('Could not save this habit. Your form data is still here; try again.')
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not save this habit. Your form data is still here; try again.')
     }
   }
 
@@ -50,6 +66,8 @@ export function HabitsPage() {
     setDescription('')
     setResolutionId('')
     setEditing(undefined)
+    setScheduleDraft(draftFor(today))
+    setOriginalSchedule(undefined)
     setError('')
   }
 
@@ -101,7 +119,6 @@ export function HabitsPage() {
   }
 
   const visible = habits.filter(h => (showArchived ? h.archived : !h.archived))
-  const today = useLocalToday()
   const weekDates = useMemo(() => recentLocalDates(7, today), [today])
 
   return (
@@ -155,6 +172,7 @@ export function HabitsPage() {
             <span>Description (optional)</span>
             <input aria-label="Habit description" value={description} onChange={e => setDescription(e.target.value)} />
           </label>
+          <ScheduleEditor draft={scheduleDraft} onChange={setScheduleDraft} today={today} editing={Boolean(editing)} />
           <div className="mt-3 flex gap-3">
             <button className="button-primary">{editing ? 'Save habit' : 'Add habit'}</button>
             {editing && (
@@ -178,7 +196,10 @@ export function HabitsPage() {
               .slice(0, 5)
             const todayDone = checkIns.some(c => c.habitId === h.id && c.date === today)
             const checkPending = pendingCheckIns.has(`${h.id}:${today}`)
-            const streak = calculateHabitStreaks(checkIns, h.id, today)
+            const streak = calculateHabitStreaks(checkIns, h.id, today, h.scheduleHistory)
+            const scheduledToday = isScheduled(h.scheduleHistory, today)
+            const rule = scheduleAt(h.scheduleHistory, today)
+            const next = nextScheduledDate(h.scheduleHistory, today)
 
             return (
               <li key={h.id} className="py-4">
@@ -189,7 +210,7 @@ export function HabitsPage() {
                         className="mt-1 h-4 w-4 accent-emerald-800"
                         type="checkbox"
                         checked={todayDone}
-                        disabled={checkPending}
+                        disabled={checkPending || (!scheduledToday && !todayDone)}
                         onChange={e => void check(h.id, today, e.target.checked)}
                         aria-label={`Complete ${h.title} today`}
                       />
@@ -204,6 +225,9 @@ export function HabitsPage() {
                       </span>
                     </label>
 
+                    <p className="text-muted mt-2">{rule ? describeRecurrence(rule) : 'Not started'} · {next ? 'Next: ' + next : 'No upcoming dates'}</p>
+                    {(h.scheduleHistory ?? []).filter(v => v.effectiveFrom > today).map(v => <p key={v.effectiveFrom} className="text-muted">From {v.effectiveFrom}: {describeRecurrence(v.recurrence)}</p>)}
+                    {!scheduledToday && <p className="text-muted">Not scheduled today</p>}
                     <div className="streak-pills" aria-label={`${h.title} streak summary`}>
                       <span className="streak-pill">Current streak: {streak.currentStreak}d</span>
                       <span className="streak-pill">Best: {streak.longestStreak}d</span>
@@ -214,20 +238,23 @@ export function HabitsPage() {
                       <div className="backfill-strip" role="group" aria-label={`Last 7 days for ${h.title}`}>
                         {weekDates.map(day => {
                           const dayDone = checkIns.some(c => c.habitId === h.id && c.date === day)
+                          const scheduled = isScheduled(h.scheduleHistory, day)
+                          const status = dayDone ? 'Completed' : !scheduled ? 'Unscheduled' : day < today ? 'Missed' : 'Scheduled'
                           const dayPending = pendingCheckIns.has(`${h.id}:${day}`)
                           const parsed = parseISO(day)
                           return (
                             <button
                               key={day}
                               type="button"
-                              className={`backfill-day${dayDone ? ' done' : ''}`}
+                              className={`backfill-day${dayDone ? ' done' : ''}${!scheduled ? ' opacity-50' : ''}`}
+                              title={status}
                               aria-pressed={dayDone}
                               aria-label={`${h.title} check-in for ${day}`}
-                              disabled={dayPending}
+                              disabled={dayPending || (!scheduled && !dayDone)}
                               onClick={() => void check(h.id, day, !dayDone)}
                             >
                               <span className="backfill-weekday">{format(parsed, 'EEE')}</span>
-                              <span className="backfill-num">{format(parsed, 'd')}</span>
+                              <span className="backfill-num">{format(parsed, 'd')}</span><span className="text-xs">{status}</span>
                             </button>
                           )
                         })}
@@ -247,6 +274,10 @@ export function HabitsPage() {
                         setTitle(h.title)
                         setDescription(h.description)
                         setResolutionId(h.resolutionId ?? '')
+                        const history = h.scheduleHistory ?? dailyHistory()
+                        const draft = draftFor(today, history[history.length - 1], true)
+                        setScheduleDraft(draft)
+                        setOriginalSchedule(draft)
                         setError('')
                       }}
                     >
@@ -279,7 +310,7 @@ export function HabitsPage() {
       <section className="mt-10 border-t border-stone-200 pt-5">
         <h2 className="section-title mt-0">Check-in history</h2>
         <p className="text-sm text-stone-500">
-          Use today’s checkbox or the 7-day strip above to record or backfill check-ins for the past week.
+          Use today’s checkbox or the 7-day strip to record scheduled occurrences. Unscheduled dates do not count as missed; historical check-ins remain visible.
         </p>
       </section>
     </section>

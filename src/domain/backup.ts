@@ -1,3 +1,4 @@
+import { normalizeScheduleHistory } from './recurrence'
 import { isValidDateString, validateResolutionDates } from './dates'
 import type { CheckIn, Habit, ProgressEntry, Resolution, ResolutionReview } from './types'
 
@@ -357,8 +358,18 @@ export function validateBackupData(
       }
     }
 
+    let scheduleHistory: Habit['scheduleHistory']
+    try {
+      scheduleHistory = normalizeScheduleHistory(item.scheduleHistory === undefined
+        ? existingSnapshot?.habits.find(h => h.id === item.id)?.scheduleHistory
+        : item.scheduleHistory)
+    } catch {
+      recordIssues.push({ entityType: 'habit', index, recordId: item.id, code: 'invalid-schedule-history', message: 'Invalid habit schedule history.' })
+      return
+    }
     seenHabitIds.add(item.id)
     collections.habits.push({
+      scheduleHistory,
       id: item.id,
       title: item.title,
       description: isString(item.description) ? item.description : '',

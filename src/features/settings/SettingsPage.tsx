@@ -10,6 +10,7 @@ import {
 import { REMINDER_SETTINGS_EVENT } from '../../data/reminders'
 import type { BackupValidationIssue } from '../../domain/backup'
 import { localDateString } from '../../domain/dates'
+import { describeRecurrence, normalizeScheduleHistory } from '../../domain/recurrence'
 import {
   defaultDecisionsForPlan,
   type BackupRecordUnion,
@@ -26,7 +27,7 @@ function summarizeRecord(entityType: string, record: BackupRecordUnion): string 
   }
   if (entityType === 'habit') {
     const h = record as Habit
-    return `${h.title} (${h.archived ? 'archived' : 'active'})`
+    return `${h.title} (${h.archived ? 'archived' : 'active'}) — ${normalizeScheduleHistory(h.scheduleHistory).map(v => v.effectiveFrom + ': ' + describeRecurrence(v.recurrence)).join('; ')}`
   }
   if (entityType === 'entry') {
     const e = record as ProgressEntry

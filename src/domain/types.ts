@@ -1,9 +1,11 @@
+import type { ScheduleVersion } from './recurrence'
+
 export type Resolution = {
   id: string; title: string; description: string; category: string; target: number; unit: string
   startDate: string; deadline: string; archived: boolean; createdAt: string; updatedAt: string
 }
 export type ProgressEntry = { id: string; resolutionId: string; value: number; date: string; note: string; createdAt: string; updatedAt: string }
-export type Habit = { id: string; title: string; description: string; resolutionId?: string; archived: boolean; createdAt: string; updatedAt: string }
+export type Habit = { scheduleHistory?: ScheduleVersion[]; id: string; title: string; description: string; resolutionId?: string; archived: boolean; createdAt: string; updatedAt: string }
 export type CheckIn = { id: string; habitId: string; date: string; createdAt: string }
 export type ResolutionDraft = Omit<Resolution, 'id' | 'archived' | 'createdAt' | 'updatedAt'>
 

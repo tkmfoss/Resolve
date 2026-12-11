@@ -61,7 +61,9 @@ test('resolution pace updates on Insights after logging progress', async ({ page
   await page.getByRole('link', { name: 'Write tests' }).click()
   await page.getByLabel('Amount').fill('6')
   await page.getByRole('button', { name: 'Add entry' }).click()
+  await expect(page.getByText('8 of 10 specs')).toBeVisible()
 
   await page.getByRole('link', { name: 'Insights' }).click()
+  await expect(page.getByRole('heading', { name: 'Insights', exact: true })).toBeVisible()
   await expect(page.getByText('Ahead of pace')).toBeVisible()
 })

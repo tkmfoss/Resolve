@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie'
+import { dailyHistory } from '../domain/recurrence'
 import type { CheckIn, Habit, ProgressEntry, Resolution, ResolutionReview } from '../domain/types'
 
 export class ResolveDatabase extends Dexie {
@@ -23,6 +24,16 @@ export class ResolveDatabase extends Dexie {
       checkIns: 'id, &[habitId+date], habitId, date',
       reviews: 'id, date',
     })
+    // Embedded history keeps the existing five-store backup contract intact.
+    this.version(3).stores({
+      resolutions: 'id, archived, deadline',
+      entries: 'id, resolutionId, date',
+      habits: 'id, archived, resolutionId',
+      checkIns: 'id, &[habitId+date], habitId, date',
+      reviews: 'id, date',
+    }).upgrade(tx => tx.table<Habit>('habits').toCollection().modify(habit => {
+      if (habit.scheduleHistory === undefined) habit.scheduleHistory = dailyHistory()
+    }))
   }
 }
 

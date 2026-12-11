@@ -1,6 +1,7 @@
 import { db, createId } from './database'
 import type { CheckIn, Habit, ProgressEntry, Resolution, ResolutionDraft, ResolutionReview } from '../domain/types'
-import { isFutureDate, isValidDateString } from '../domain/dates'
+import { isFutureDate, isValidDateString, localDateString } from '../domain/dates'
+import { appendSchedule, dailyHistory, isScheduled, normalizeScheduleHistory, type ScheduleVersion } from '../domain/recurrence'
 
 const timestamp = () => new Date().toISOString()
 
@@ -52,12 +53,18 @@ export const repository = {
     return record.id
   },
   async deleteEntry(id: string) { await db.entries.delete(id) },
-  async saveHabit(draft: Pick<Habit, 'title' | 'description' | 'resolutionId'>, id?: string) {
-    const now = timestamp()
-    const existing = id ? await db.habits.get(id) : undefined
-    const record: Habit = { ...draft, id: id ?? createId(), archived: existing?.archived ?? false, createdAt: existing?.createdAt ?? now, updatedAt: now }
-    await db.habits.put(record)
-    return record.id
+  async saveHabit(draft: Pick<Habit, 'title' | 'description' | 'resolutionId'>, id?: string, schedule?: ScheduleVersion) {
+    return db.transaction('rw', db.habits, async () => {
+      const now = timestamp()
+      const existing = id ? await db.habits.get(id) : undefined
+      if (id && !existing) throw new Error('This habit no longer exists.')
+      const scheduleHistory = existing
+        ? schedule ? appendSchedule(existing.scheduleHistory, schedule, localDateString()) : normalizeScheduleHistory(existing.scheduleHistory)
+        : schedule ? normalizeScheduleHistory([schedule]) : dailyHistory()
+      const record: Habit = { ...draft, scheduleHistory, id: id ?? createId(), archived: existing?.archived ?? false, createdAt: existing?.createdAt ?? now, updatedAt: now }
+      await db.habits.put(record)
+      return record.id
+    })
   },
   async archiveHabit(id: string, archived: boolean) { await db.habits.update(id, { archived, updatedAt: timestamp() }) },
   async deleteHabit(id: string) {
@@ -69,9 +76,14 @@ export const repository = {
   async setCheckIn(habitId: string, date: string, checked: boolean) {
     if (checked) {
       if (!isValidDateString(date) || isFutureDate(date)) throw new Error('Check-ins need a valid date that is not in the future.')
-      const record: CheckIn = { id: createId(), habitId, date, createdAt: timestamp() }
-      await db.checkIns.put(record)
+      await db.transaction('rw', db.habits, db.checkIns, async () => {
+        const habit = await db.habits.get(habitId)
+        if (!habit || !isScheduled(habit.scheduleHistory, date)) throw new Error('This habit is not scheduled for that date.')
+        const record: CheckIn = { id: createId(), habitId, date, createdAt: timestamp() }
+        await db.checkIns.put(record)
+      })
     } else {
+      // Existing historical records can still be undone, even if unscheduled.
       await db.checkIns.where('[habitId+date]').equals([habitId, date]).delete()
     }
   },
