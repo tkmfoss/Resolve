@@ -2,23 +2,212 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Glop } from '../../components/Glop'
 import { repository } from '../../data/repository'
-import type { Habit, ProgressEntry, Resolution } from '../../domain/types'
+import {
+  analyzeReflectionTrends,
+  calculateHabitResolutionAlignment,
+  classifyResolutionPace,
+  generateAdaptiveCoachRecommendations,
+  type CoachRecommendation
+} from '../../domain/analytics'
+import type { CheckIn, Habit, ProgressEntry, Resolution, ResolutionReview } from '../../domain/types'
+import { useLocalToday } from '../../hooks/useLocalToday'
 
-const advice: Record<string, { title: string; steps: string[]; check: string }> = {
-  health: { title: 'Make healthy actions easier to repeat', steps: ['Choose a small action you can do even on a busy day.', 'Attach it to an existing routine, such as after breakfast.', 'Track consistency before increasing the difficulty.'], check: 'What is the smallest healthy choice you can make today?' },
-  fitness: { title: 'Build a sustainable movement routine', steps: ['Start with a realistic duration and frequency.', 'Prepare clothes or equipment in advance.', 'Include recovery days and increase effort gradually.'], check: 'Could you make today’s workout shorter rather than skip it?' },
-  nutrition: { title: 'Focus on one practical food habit', steps: ['Pick one meal or snack to improve first.', 'Plan an easy option before you get hungry.', 'Avoid all-or-nothing rules; one meal does not define your progress.'], check: 'What is one nourishing choice that fits your day?' },
-  hydration: { title: 'Make drinking water visible', steps: ['Keep a bottle where you work or study.', 'Pair a drink of water with regular daily moments.', 'Use reminders as prompts, not pressure.'], check: 'Can you keep water within reach for the next hour?' },
-  learning: { title: 'Turn learning into a repeatable session', steps: ['Define one small topic or question for each session.', 'Use focused blocks with short breaks.', 'Finish by recalling what you learned without looking.'], check: 'What is one concept you can explain by the end of today?' },
-  productivity: { title: 'Reduce friction around getting started', steps: ['Choose the single most useful task.', 'Break it into a first step that takes under ten minutes.', 'Remove one distraction before you begin.'], check: 'What is the very first action, not the whole project?' },
-  default: { title: 'Make your next step clear and achievable', steps: ['Choose a specific action rather than a broad intention.', 'Make the action small enough for a difficult day.', 'Review what worked and adjust without judging yourself.'], check: 'What is one small action you can complete today?' },
+type GlopMood = 'happy' | 'thinking' | 'cheering' | 'gentle'
+
+const CATEGORY_FALLBACK_ADVICE: Record<string, string> = {
+  health: 'Protect steady energy with small daily steps instead of trying to catch up all at once.',
+  fitness: 'Short, repeatable sessions build lasting momentum—keep your scheduled workouts realistic.',
+  nutrition: 'Plan your next meal or snack ahead so consistency does not rely on late-day willpower.',
+  hydration: 'Anchor water check-ins to existing daily cues like meals or desk breaks.',
+  learning: 'A focused 15–20 minute block most days beats sporadic marathon catch-up sessions.',
+  productivity: 'Pick one clear win early in the day and record progress right after finishing it.',
+  default: 'Focus on one concrete action today and link it to a habit you can repeat consistently.'
 }
-function getAdvice(category: string) { const key = category.toLowerCase(); if (key.includes('fit') || key.includes('sport') || key.includes('exercise')) return advice.fitness; if (key.includes('health')) return advice.health; if (key.includes('food') || key.includes('nutrition') || key.includes('eat')) return advice.nutrition; if (key.includes('water') || key.includes('hydr')) return advice.hydration; if (key.includes('learn') || key.includes('study') || key.includes('skill')) return advice.learning; if (key.includes('work') || key.includes('product')) return advice.productivity; return advice.default }
+
+function getFallbackCategoryAdvice(category: string): string {
+  const normalized = category.trim().toLowerCase()
+  return CATEGORY_FALLBACK_ADVICE[normalized] ?? CATEGORY_FALLBACK_ADVICE.default
+}
+
 export function CoachPage() {
- const [resolutions,setResolutions]=useState<Resolution[]>([]); const [habits,setHabits]=useState<Habit[]>([]); const [entries,setEntries]=useState<ProgressEntry[]>([]); const [selected,setSelected]=useState('');
- useEffect(()=>{void Promise.all([repository.resolutions(),repository.habits(),repository.entries()]).then(([r,h,e])=>{setResolutions(r.filter(x=>!x.archived));setHabits(h.filter(x=>!x.archived));setEntries(e)})},[])
- const resolution=resolutions.find(r=>r.id===selected)??resolutions[0]; const guide=useMemo(()=>getAdvice(resolution?.category??''),[resolution]); const linked=habits.filter(h=>h.resolutionId===resolution?.id)
- return <section><div className="page-heading-row"><div><p className="eyebrow">A little help from Glop</p><h1 className="page-title">Resolution coach</h1><p className="text-muted">Practical ideas for making your goals easier to live with.</p></div><Glop mood="thinking" size="large"/></div>
- {resolutions.length===0?<div className="surface-panel p-5">Add a resolution first, and Glop can help you plan the next step. <Link className="text-link" to="/resolutions/new">Create a resolution</Link>.</div>:<><label className="field mt-5"><span>Choose a resolution</span><select value={resolution?.id??''} onChange={e=>setSelected(e.target.value)}>{resolutions.map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</select></label><article className="surface-panel mt-5 p-5"><p className="eyebrow">{resolution?.category||'Your goal'}</p><h2 className="section-title">{guide.title}</h2><ol className="coach-steps">{guide.steps.map((step,i)=><li key={step}><span>{i+1}</span>{step}</li>)}</ol><div className="coach-prompt"><Glop mood="happy" size="small"/><p><strong>Glop asks:</strong> {guide.check}</p></div><p className="text-muted mt-3">This is general habit-building guidance, not medical advice. Adapt health-related goals to your circumstances and seek qualified advice when needed.</p></article><section className="surface-panel mt-4 p-5"><h2 className="section-title">Make it part of your day</h2>{linked.length?linked.map(h=><p key={h.id} className="py-2 border-b">{h.title}</p>):<p className="text-muted">No habit is linked to this resolution yet. <Link className="text-link" to="/habits">Create a daily habit</Link> to turn the idea into a routine.</p>}</section><section className="surface-panel mt-4 p-5"><h2 className="section-title">Progress so far</h2><p>{entries.filter(e=>e.resolutionId===resolution?.id).length} progress entries recorded for this goal.</p><Link className="text-link" to={`/resolutions/${resolution?.id}`}>Open resolution details →</Link></section></>}
- </section>
+  const [resolutions, setResolutions] = useState<Resolution[]>([])
+  const [habits, setHabits] = useState<Habit[]>([])
+  const [entries, setEntries] = useState<ProgressEntry[]>([])
+  const [checkIns, setCheckIns] = useState<CheckIn[]>([])
+  const [reviews, setReviews] = useState<ResolutionReview[]>([])
+  const [selectedResolutionId, setSelectedResolutionId] = useState<string>('')
+
+  useEffect(() => {
+    void Promise.all([
+      repository.resolutions(),
+      repository.habits(),
+      repository.entries(),
+      repository.checkIns(),
+      repository.reviews()
+    ]).then(([r, h, e, c, rev]) => {
+      setResolutions(r)
+      setHabits(h)
+      setEntries(e)
+      setCheckIns(c)
+      setReviews(rev)
+    })
+  }, [])
+
+  const today = useLocalToday()
+  const activeResolutions = useMemo(() => resolutions.filter((r) => !r.archived), [resolutions])
+  const activeHabits = useMemo(() => habits.filter((h) => !h.archived), [habits])
+
+  const focusedResolution = useMemo(() => {
+    if (activeResolutions.length === 0) return null
+    return (
+      activeResolutions.find((r) => r.id === selectedResolutionId) ?? activeResolutions[0]
+    )
+  }, [activeResolutions, selectedResolutionId])
+
+  const recommendations = useMemo(
+    () =>
+      generateAdaptiveCoachRecommendations({
+        resolutions: activeResolutions,
+        habits: activeHabits,
+        entries,
+        checkIns,
+        reviews,
+        today
+      }),
+    [activeResolutions, activeHabits, entries, checkIns, reviews, today]
+  )
+
+  const orderedRecommendations = useMemo(() => {
+    if (!focusedResolution) return recommendations
+    const matching = recommendations.filter(
+      (rec: CoachRecommendation) => rec.targetId === focusedResolution.id
+    )
+    const remaining = recommendations.filter(
+      (rec: CoachRecommendation) => rec.targetId !== focusedResolution.id
+    )
+    return matching.length > 0 ? [...matching, ...remaining] : recommendations
+  }, [recommendations, focusedResolution])
+
+  const focusedDetails = useMemo(() => {
+    if (!focusedResolution) return null
+    const resEntries = entries.filter((entry) => entry.resolutionId === focusedResolution.id)
+    const linkedHabits = activeHabits.filter((habit) => habit.resolutionId === focusedResolution.id)
+    const progressTotal = resEntries.reduce((sum, item) => sum + item.value, 0)
+    const paceProjection = classifyResolutionPace(focusedResolution, resEntries, today)
+    const alignment = calculateHabitResolutionAlignment(
+      focusedResolution,
+      activeHabits,
+      checkIns,
+      entries,
+      today
+    )
+    const reflection = analyzeReflectionTrends(reviews, checkIns, entries, today)
+
+    return {
+      linkedHabits,
+      progressTotal,
+      paceProjection,
+      alignment,
+      reflection,
+      categoryTip: getFallbackCategoryAdvice(focusedResolution.category)
+    }
+  }, [focusedResolution, entries, activeHabits, checkIns, reviews, today])
+
+  const glopMood: GlopMood = useMemo(() => {
+    if (orderedRecommendations.some((rec: CoachRecommendation) => rec.priority === 'high')) {
+      return 'cheering'
+    }
+    if (orderedRecommendations.some((rec: CoachRecommendation) => rec.category === 'celebration')) {
+      return 'cheering'
+    }
+    return 'happy'
+  }, [orderedRecommendations])
+
+  return (
+    <section>
+      <div className="page-heading-row">
+        <div>
+          <p className="eyebrow">Adaptive guidance</p>
+          <h1 className="page-title">Glop Coach</h1>
+          <p className="text-muted">
+            Actionable steps based on pace projections, habit alignment, velocity, and reflection trends.
+          </p>
+        </div>
+        <Glop mood={glopMood} size="large" />
+      </div>
+
+      {activeResolutions.length > 0 && focusedResolution && focusedDetails ? (
+        <>
+          <section className="surface-panel mt-5 p-5">
+            <div className="pace-card-top">
+              <div>
+                <span className="panel-kicker">Active resolution focus</span>
+                <h2 className="section-title mt-1">{focusedResolution.title}</h2>
+                <p className="pace-subtext">
+                  Progress logged:{' '}
+                  <strong>
+                    {focusedDetails.progressTotal} / {focusedResolution.target}{' '}
+                    {focusedResolution.unit}
+                  </strong>{' '}
+                  · Linked habits: <strong>{focusedDetails.linkedHabits.length}</strong> · Category:{' '}
+                  <strong>{focusedResolution.category || 'General'}</strong>
+                </p>
+              </div>
+
+              {activeResolutions.length > 1 && (
+                <label className="text-muted">
+                  Resolution:{' '}
+                  <select
+                    value={focusedResolution.id}
+                    onChange={(event) => setSelectedResolutionId(event.target.value)}
+                  >
+                    {activeResolutions.map((res) => (
+                      <option key={res.id} value={res.id}>
+                        {res.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+
+            <p className="pace-subtext mt-3">
+              Pace: <strong>{focusedDetails.paceProjection.classification}</strong> · Habit
+              alignment: <strong>{focusedDetails.alignment.signal}</strong> · Reflection signal:{' '}
+              <strong>{focusedDetails.reflection.mismatchSignal}</strong>
+            </p>
+            <p className="text-muted mt-2">{focusedDetails.categoryTip}</p>
+          </section>
+
+          <section className="surface-panel mt-4 p-5">
+            <h2 className="section-title">Adaptive recommendations</h2>
+            <div className="pace-list">
+              {orderedRecommendations.map((rec: CoachRecommendation) => (
+                <article key={rec.id} className="pace-card">
+                  <div className="pace-card-top">
+                    <strong>{rec.title}</strong>
+                    <span className="pace-badge">
+                      {rec.priority} · {rec.category}
+                    </span>
+                  </div>
+                  <p className="mt-2">{rec.message}</p>
+                </article>
+              ))}
+            </div>
+          </section>
+        </>
+      ) : (
+        <section className="surface-panel mt-5 p-5">
+          <h2 className="section-title">No active resolutions yet</h2>
+          <p className="text-muted mt-2">
+            Create a resolution to get adaptive coaching tailored to your pace and habits.{' '}
+            <Link className="text-link" to="/resolutions/new">
+              Create a resolution
+            </Link>
+            .
+          </p>
+        </section>
+      )}
+    </section>
+  )
 }

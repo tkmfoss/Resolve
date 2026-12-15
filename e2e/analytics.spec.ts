@@ -67,3 +67,26 @@ test('resolution pace updates on Insights after logging progress', async ({ page
   await expect(page.getByRole('heading', { name: 'Insights', exact: true })).toBeVisible()
   await expect(page.getByText('Ahead of pace')).toBeVisible()
 })
+test('multi-factor insights and adaptive Glop Coach render and persist across reload', async ({
+  page
+}) => {
+  await page.goto('/#/insights')
+  await expect(page.getByRole('heading', { name: /insights/i })).toBeVisible()
+  const insightsText = await page.locator('main, section').first().innerText()
+  expect(insightsText).not.toMatch(/\b(NaN|Infinity)\b/i)
+
+  await page.goto('/#/coach')
+  await expect(page.getByRole('heading', { name: /glop coach/i })).toBeVisible()
+  const coachText = await page.locator('main, section').first().innerText()
+  expect(coachText).not.toMatch(/\b(NaN|Infinity)\b/i)
+
+  await page.reload()
+  await expect(page.getByRole('heading', { name: /glop coach/i })).toBeVisible()
+  const afterReloadCoachText = await page.locator('main, section').first().innerText()
+  expect(afterReloadCoachText).not.toMatch(/\b(NaN|Infinity)\b/i)
+
+  await page.goto('/#/insights')
+  await expect(page.getByRole('heading', { name: /insights/i })).toBeVisible()
+  const afterReloadInsightsText = await page.locator('main, section').first().innerText()
+  expect(afterReloadInsightsText).not.toMatch(/\b(NaN|Infinity)\b/i)
+})
