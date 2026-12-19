@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { repository } from '../../data/repository'
 import type { Resolution, ResolutionDraft, ProgressEntry } from '../../domain/types'
 import { ResolutionForm } from './ResolutionForm'
-import { totalProgress } from '../../domain/progress'
+import { resolutionProgress, displayProgress } from '../../domain/progress'
 import { ProgressBar } from '../../components/ProgressBar'
 import { ErrorMessage } from '../../components/ErrorMessage'
 
@@ -140,7 +140,7 @@ export function ResolutionsPage() {
       ) : (
         <ul className="record-list">
           {visible.map(r => {
-            const total = totalProgress(entries.filter(e => e.resolutionId === r.id))
+            const total = resolutionProgress(r, entries.filter(e => e.resolutionId === r.id))
             const pct = r.target > 0 ? (total / r.target) * 100 : 0
             return (
               <li key={r.id} className="record-card">
@@ -152,7 +152,7 @@ export function ResolutionsPage() {
                     {r.category && <span className="record-category">{r.category}</span>}
                   </div>
                   <p className="record-meta">
-                    {total} of {r.target} {r.unit}
+                    {displayProgress(total)} of {r.target} {r.unit}
                   </p>
                   <ProgressBar percent={pct} label={`${r.title} progress`} />
                 </div>

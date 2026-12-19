@@ -1,6 +1,16 @@
 import type { ScheduleVersion } from './recurrence'
 
+export type Milestone = {
+  id: string
+  title: string
+  weight: number
+  completed: boolean
+  targetDate?: string
+}
+
 export type Resolution = {
+  milestones?: Milestone[]
+  milestoneRollup?: boolean
   id: string; title: string; description: string; category: string; target: number; unit: string
   startDate: string; deadline: string; archived: boolean; createdAt: string; updatedAt: string
 }

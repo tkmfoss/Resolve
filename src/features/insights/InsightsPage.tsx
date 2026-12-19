@@ -1,3 +1,4 @@
+import { displayProgress } from '../../domain/progress'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { format, parseISO } from 'date-fns'
@@ -140,7 +141,7 @@ export function InsightsPage() {
                       {resolution.title}
                     </Link>
                     <p className="pace-subtext">
-                      {pace.total} of {pace.target} {resolution.unit} ({pace.percentComplete}% vs {pace.expectedPercent}% expected)
+                      {displayProgress(pace.total)} of {pace.target} {resolution.unit} ({pace.percentComplete}% vs {pace.expectedPercent}% expected)
                     </p>
                   </div>
                   <span className={`pace-badge pace-${pace.status}`}>{PACE_LABELS[pace.status]}</span>

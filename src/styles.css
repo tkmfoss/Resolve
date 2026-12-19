@@ -380,3 +380,34 @@ a { color: inherit; }
   .review-filters > :first-child { grid-column: 1 / 4; }
   .review-filters button { grid-area: 1 / 4; }
 }
+
+/* Resolution milestones */
+.milestones { color: var(--ink); font-size: 13px; }
+.milestones .section-title { margin: 0; }
+.milestones fieldset, .milestone-form .field, .milestone-form input { min-width: 0; }
+.milestones input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--primary); flex-shrink: 0; }
+.milestones button:disabled { opacity: .45; cursor: default; }
+.milestone-row, .milestone-mode, .milestone-row label { display: flex; gap: 10px; align-items: center; }
+.milestone-row { justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.milestone-row label { flex: 1; min-width: 0; cursor: pointer; overflow-wrap: anywhere; }
+.milestone-row strong, .milestone-mode { font-weight: 600; }
+.milestone-row input:checked + span strong { text-decoration: line-through; opacity: .65; }
+.milestone-row small, .milestone-help, .milestone-next { display: block; font-size: 12px; margin-top: 4px; color: var(--nav); }
+.milestone-next { overflow-wrap: anywhere; }
+.milestone-actions { display: flex; gap: 4px; }
+.milestone-actions button { min-width: 32px; min-height: 32px; padding: 0 7px; color: var(--primary); font-weight: 600; border-radius: 6px; }
+.milestone-actions button:hover:enabled { background: var(--primary-soft); }
+.milestone-actions button:nth-child(-n+2) { font-size: 17px; }
+.milestone-summary { color: var(--primary); font-weight: 600; margin: 6px 0; }
+.milestone-mode { margin-top: 16px; cursor: pointer; }
+.milestone-form { display: grid; align-items: end; gap: 12px; margin: 16px 0 8px; grid-template-columns: minmax(0, 1fr) 80px 155px auto; }
+.dark-theme .milestones { color-scheme: dark; }
+@media (max-width: 1000px) {
+  .milestone-form { grid-template-columns: 1fr 2fr; }
+  .milestone-form > :first-child, .milestone-form > :last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .milestone-row { align-items: stretch; flex-direction: column; gap: 4px; }
+  .milestone-actions { padding-left: 20px; }
+  .milestone-actions button { min-height: 38px; min-width: 38px; }
+}

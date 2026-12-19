@@ -23,7 +23,12 @@ import type { CheckIn, Habit, ProgressEntry, Resolution, ResolutionReview } from
 function summarizeRecord(entityType: string, record: BackupRecordUnion): string {
   if (entityType === 'resolution') {
     const r = record as Resolution
-    return `${r.title} (${r.target} ${r.unit || 'units'}, ${r.archived ? 'archived' : 'active'})`
+    const summary = `${r.title} (${r.target} ${r.unit || 'units'}, ${r.archived ? 'archived' : 'active'})`
+    if (!r.milestones?.length) return summary
+    const steps = r.milestones.map(m =>
+      `${m.completed ? '✓' : '○'} ${m.title} (weight ${m.weight}${m.targetDate ? ', ' + m.targetDate : ''})`,
+    )
+    return `${summary} — ${r.milestoneRollup ? 'Weighted' : 'Manual'} progress · ${steps.join(' → ')}`
   }
   if (entityType === 'habit') {
     const h = record as Habit

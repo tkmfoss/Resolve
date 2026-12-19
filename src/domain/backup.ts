@@ -1,3 +1,4 @@
+import { readMilestones } from './milestones'
 import { normalizeScheduleHistory } from './recurrence'
 import { isValidDateString, validateResolutionDates } from './dates'
 import type { CheckIn, Habit, ProgressEntry, Resolution, ResolutionReview } from './types'
@@ -154,6 +155,7 @@ export function validateBackupData(
     return { valid: false, payload: null, collections, fatalErrors, recordIssues }
   }
 
+  const localResolutions = new Map(existingSnapshot?.resolutions.map(r => [r.id, r]))
   const seenResolutionIds = new Set<string>()
   const rawResolutions = rawData.resolutions as unknown[]
   rawResolutions.forEach((item, index) => {
@@ -217,8 +219,23 @@ export function validateBackupData(
       return
     }
 
+    let fields
+    try {
+      const local = localResolutions.get(item.id)
+      fields = readMilestones(
+        { milestones: item.milestones, milestoneRollup: item.milestoneRollup },
+        { startDate: item.startDate, deadline: item.deadline }, local,
+      )
+    } catch (error) {
+      recordIssues.push({
+        entityType: 'resolution', index, recordId: item.id, code: 'invalid-milestones',
+        message: `Resolution "${item.title}": ${error instanceof Error ? error.message : 'Invalid milestones.'}`,
+      })
+      return
+    }
     seenResolutionIds.add(item.id)
     collections.resolutions.push({
+      ...fields,
       id: item.id,
       title: item.title,
       description: isString(item.description) ? item.description : '',

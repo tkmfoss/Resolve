@@ -220,3 +220,84 @@ describe('transactional backup repository', () => {
     expect(await repository.resolutions()).toHaveLength(1)
   })
 })
+
+describe('milestones in version 1 backups', () => {
+  const draft = {
+    title: 'Ship a project', target: 100, unit: 'points', description: '', category: '',
+    startDate: '2026-01-01', deadline: '2026-12-31',
+  }
+  const steps = [
+    { id: 'a', title: 'Plan', completed: true, weight: 1 },
+    { id: 'b', title: 'Ship', completed: false, weight: 2, targetDate: '2026-12-31' },
+  ]
+  const create = () => repository.saveResolution({ ...draft, milestones: steps, milestoneRollup: true })
+
+  it('round-trips the ordered list and treats a repeated import as identical', async () => {
+    const id = await create()
+    const backup = await exportBackupPayload()
+    expect(backup.version).toBe(1)
+    await repository.deleteResolution(id)
+    const text = JSON.stringify(backup)
+    await applyBackupMergePlan((await previewBackupImport(text)).plan!)
+    expect(await db.resolutions.get(id)).toMatchObject({ milestones: steps, milestoneRollup: true })
+    expect((await previewBackupImport(text)).plan?.summary.identicalCount).toBe(1)
+  })
+
+  it('preserves checkpoints through ordinary edits and legacy imports, but honors an explicit clear', async () => {
+    const id = await create()
+    await repository.saveResolution({ ...draft, title: 'Edited' }, id)
+    const legacy = { ...draft, id, archived: false }
+    const backup = await exportBackupPayload()
+    expect(backup.resolutions[0].milestones).toEqual(steps)
+    const raw = JSON.stringify({ ...backup, resolutions: [legacy] })
+    await applyBackupMergePlan((await previewBackupImport(raw, 'use-imported')).plan!)
+    expect(await db.resolutions.get(id)).toMatchObject({ title: draft.title, milestones: steps, milestoneRollup: true })
+    const clear = JSON.stringify({ ...backup, resolutions: [{ ...legacy, milestones: [] }] })
+    await applyBackupMergePlan((await previewBackupImport(clear, 'use-imported')).plan!)
+    expect(await db.resolutions.get(id)).toMatchObject({ milestones: [], milestoneRollup: false })
+  })
+
+  it('previews milestone-only conflicts and applies the chosen version', async () => {
+    const id = await create()
+    const backup = await exportBackupPayload()
+    const imported = backup.resolutions[0]
+    imported.milestoneRollup = false
+    expect((await previewBackupImport(JSON.stringify(backup))).plan?.conflicts).toHaveLength(1)
+    imported.milestoneRollup = true
+    imported.milestones = [...steps].reverse()
+    const text = JSON.stringify(backup)
+    const keep = await previewBackupImport(text, 'keep-local')
+    expect(keep.plan?.conflicts).toHaveLength(1)
+    await applyBackupMergePlan(keep.plan!)
+    expect((await db.resolutions.get(id))?.milestones).toEqual(steps)
+    await applyBackupMergePlan((await previewBackupImport(text, 'use-imported')).plan!)
+    expect((await db.resolutions.get(id))?.milestones).toEqual(imported.milestones)
+  })
+
+  it('skips invalid data and rejects changes that would strand a milestone outside the goal dates', async () => {
+    const id = await create()
+    const backup = await exportBackupPayload()
+    backup.resolutions[0].milestones = [steps[0], steps[0]]
+    const preview = await previewBackupImport(JSON.stringify(backup), 'use-imported')
+    expect(preview.validation.recordIssues[0].code).toBe('invalid-milestones')
+    await applyBackupMergePlan(preview.plan!)
+    await expect(repository.saveResolution({ ...draft, deadline: '2026-05-01' }, id)).rejects.toThrow(/target date/)
+    expect((await db.resolutions.get(id))?.milestones).toEqual(steps)
+  })
+
+  it('prevents a stale tab from overwriting a concurrent checkpoint edit', async () => {
+    const id = await create()
+    const previous = (await db.resolutions.get(id))!
+    await repository.saveMilestones(previous, [steps[1]], false)
+    await expect(repository.saveMilestones(previous, [steps[0]], true)).rejects.toThrow(/another tab/)
+    expect((await db.resolutions.get(id))?.milestones).toEqual([steps[1]])
+  })
+
+  it('invalidates an existing preview when a checkpoint changes', async () => {
+    const id = await create()
+    const original = (await db.resolutions.get(id))!
+    const preview = await previewBackupImport(JSON.stringify(await exportBackupPayload()))
+    await repository.saveMilestones(original, [steps[0]], true)
+    await expect(applyBackupMergePlan(preview.plan!)).rejects.toBeInstanceOf(StaleMergePlanError)
+  })
+})

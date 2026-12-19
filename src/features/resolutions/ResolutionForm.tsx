@@ -1,3 +1,4 @@
+import { readMilestones } from '../../domain/milestones'
 import { useState, type FormEvent } from 'react'
 import { localDateString } from '../../domain/dates'
 import { validateResolution } from '../../domain/progress'
@@ -19,6 +20,12 @@ export function ResolutionForm({ initial, onSave, onCancel }: { initial?: Resolu
     const draft: ResolutionDraft = { title, description, category, target: Number(target), unit, startDate, deadline }
     const validation = validateResolution(draft)
     if (validation) { setError(validation); return }
+    try {
+      readMilestones(draft, draft, initial)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Check your milestone dates.')
+      return
+    }
     setSaving(true); setError('')
     try { await onSave(draft) } catch { setError('Could not save this resolution. Your form data is still here; try again.') } finally { setSaving(false) }
   }

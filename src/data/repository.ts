@@ -1,5 +1,7 @@
+import { readMilestones, sameMilestones } from '../domain/milestones'
+import { isResolutionComplete } from '../domain/progress'
 import { db, createId } from './database'
-import type { CheckIn, Habit, ProgressEntry, Resolution, ResolutionDraft, ResolutionReview } from '../domain/types'
+import type { CheckIn, Habit, Milestone, ProgressEntry, Resolution, ResolutionDraft, ResolutionReview } from '../domain/types'
 import { isFutureDate, isValidDateString, localDateString } from '../domain/dates'
 import { appendSchedule, dailyHistory, isScheduled, normalizeScheduleHistory, type ScheduleVersion } from '../domain/recurrence'
 
@@ -34,16 +36,34 @@ export const repository = {
   },
   async saveResolution(draft: ResolutionDraft, id?: string): Promise<string> {
     if (!draft.title.trim()) throw new Error('Resolution title cannot be blank.')
-    const now = timestamp()
-    const existing = id ? await db.resolutions.get(id) : undefined
-    const record: Resolution = { ...draft, id: id ?? createId(), archived: existing?.archived ?? false, createdAt: existing?.createdAt ?? now, updatedAt: now }
-    await db.resolutions.put(record)
-    return record.id
+    return db.transaction('rw', db.resolutions, async () => {
+      const existing = id ? await db.resolutions.get(id) : undefined
+      const now = timestamp()
+      const record: Resolution = {
+        ...draft, ...readMilestones(draft, draft, existing),
+        id: id ?? createId(), archived: existing?.archived ?? false,
+        createdAt: existing?.createdAt ?? now, updatedAt: now,
+      }
+      await db.resolutions.put(record)
+      return record.id
+    })
+  },
+  async saveMilestones(previous: Resolution, milestones: Milestone[], milestoneRollup: boolean) {
+    return db.transaction('rw', db.resolutions, async () => {
+      const current = await db.resolutions.get(previous.id)
+      if (!current || !sameMilestones(current, previous)) {
+        throw new Error('This resolution changed in another tab. Reload before editing milestones.')
+      }
+      const fields = readMilestones({ milestones, milestoneRollup }, current)
+      const updated = { ...current, ...fields, updatedAt: timestamp() }
+      await db.resolutions.put(updated)
+      return updated
+    })
   },
   async archiveResolution(id: string, archived: boolean) {
     if (!archived) {
       const [resolution, entries] = await Promise.all([db.resolutions.get(id), db.entries.where('resolutionId').equals(id).toArray()])
-      if (resolution && entries.reduce((sum, entry) => sum + entry.value, 0) >= resolution.target) return
+      if (resolution && isResolutionComplete(resolution, entries)) return
     }
     await db.resolutions.update(id, { archived, updatedAt: timestamp() })
   },

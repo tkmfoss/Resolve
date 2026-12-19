@@ -1,3 +1,4 @@
+import { readMilestones } from '../domain/milestones'
 import { db } from './database'
 import {
   createBackupPayload,
@@ -132,8 +133,11 @@ export async function applyBackupMergePlan(
           }
         }
 
-        if (item.entityType === 'resolution') toPutResolutions.push(item.record as Resolution)
-        else if (item.entityType === 'habit') toPutHabits.push(item.record as Habit)
+        if (item.entityType === 'resolution') {
+          const resolution = item.record as Resolution
+          // Check the nested data again at the transaction boundary.
+          toPutResolutions.push({ ...resolution, ...readMilestones(resolution, resolution) })
+        } else if (item.entityType === 'habit') toPutHabits.push(item.record as Habit)
         else if (item.entityType === 'entry') toPutEntries.push(item.record as ProgressEntry)
         else if (item.entityType === 'checkIn') toPutCheckIns.push(item.record as CheckIn)
         else if (item.entityType === 'review') toPutReviews.push(item.record as ResolutionReview)

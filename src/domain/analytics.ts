@@ -1,6 +1,6 @@
 import { addDays, differenceInCalendarDays, parseISO } from 'date-fns'
 import { isValidDateString, localDateString } from './dates'
-import { progressPercent, totalProgress } from './progress'
+import { progressPercent, resolutionProgress } from './progress'
 import { countScheduledDates, isScheduled, previousScheduledDate, type ScheduleVersion } from './recurrence'
 import type { CheckIn, ProgressEntry, Resolution } from './types'
 
@@ -97,7 +97,7 @@ export function calculateResolutionPace(
   entries: ProgressEntry[],
   today = localDateString(),
 ): ResolutionPace {
-  const total = totalProgress(entries)
+  const total = resolutionProgress(resolution, entries)
   const target = resolution.target
   const remaining = Math.max(0, round2(target - total))
   const percentComplete = round1(progressPercent(total, target))
