@@ -104,6 +104,7 @@ function recordsEqual(entityType: BackupEntityType, a: BackupRecordUnion, b: Bac
       h1.description === h2.description &&
       (h1.resolutionId ?? '') === (h2.resolutionId ?? '') &&
       h1.archived === h2.archived &&
+      stableStringify(h1.breaks ?? []) === stableStringify(h2.breaks ?? []) &&
       stableStringify(normalizeScheduleHistory(h1.scheduleHistory)) === stableStringify(normalizeScheduleHistory(h2.scheduleHistory))
     )
   }

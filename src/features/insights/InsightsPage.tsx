@@ -53,7 +53,7 @@ export function InsightsPage() {
   const activeHabits = useMemo(() => habits.filter(x => !x.archived), [habits])
   const activeResolutions = useMemo(() => resolutions.filter(x => !x.archived), [resolutions])
 
-  const scheduledToday = activeHabits.filter(habit => isScheduled(habit.scheduleHistory, today))
+  const scheduledToday = activeHabits.filter(habit => isScheduled(habit.scheduleHistory, today, habit.breaks))
   const habitRate = scheduledToday.length
     ? Math.round(
         (scheduledToday.reduce((sum, x) => sum + (checkIns.some(y => y.habitId === x.id && y.date === today) ? 1 : 0), 0) /
@@ -68,7 +68,7 @@ export function InsightsPage() {
       activeHabits
         .map(habit => ({
           habit,
-          streak: calculateHabitStreaks(checkIns, habit.id, today, habit.scheduleHistory),
+          streak: calculateHabitStreaks(checkIns, habit.id, today, habit.scheduleHistory, habit.breaks),
         }))
         .sort((a, b) => b.streak.currentStreak - a.streak.currentStreak || b.streak.rate30d - a.streak.rate30d),
     [activeHabits, checkIns, today],
@@ -108,7 +108,7 @@ export function InsightsPage() {
         </article>
         <article className="surface-panel p-5">
           <span className="panel-kicker">Habits completed today</span>
-          <p className="insight-number">{habitRate}%</p>
+          <p className="insight-number">{scheduledToday.length ? habitRate + '%' : '—'}</p>
           <p className="text-muted">Of your habits scheduled today</p>
         </article>
         <article className="surface-panel p-5">
@@ -182,8 +182,8 @@ export function InsightsPage() {
                   </p>
                 </div>
                 <div className="consistency-rates">
-                  <span>7d: {streak.rate7d}%</span>
-                  <span>30d: {streak.rate30d}%</span>
+                  <span>7d: {streak.expected7d ? streak.rate7d + '%' : '—'}</span>
+                  <span>30d: {streak.expected30d ? streak.rate30d + '%' : '—'}</span>
                 </div>
               </div>
             ))}

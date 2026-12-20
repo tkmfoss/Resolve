@@ -32,7 +32,8 @@ function summarizeRecord(entityType: string, record: BackupRecordUnion): string 
   }
   if (entityType === 'habit') {
     const h = record as Habit
-    return `${h.title} (${h.archived ? 'archived' : 'active'}) — ${normalizeScheduleHistory(h.scheduleHistory).map(v => v.effectiveFrom + ': ' + describeRecurrence(v.recurrence)).join('; ')}`
+    const breaks = h.breaks?.map(b => b.start + ' to ' + b.end).join(', ')
+    return `${h.title} (${h.archived ? 'archived' : 'active'}) — ${normalizeScheduleHistory(h.scheduleHistory).map(v => v.effectiveFrom + ': ' + describeRecurrence(v.recurrence)).join('; ')}` + (breaks ? ' · Breaks: ' + breaks : '')
   }
   if (entityType === 'entry') {
     const e = record as ProgressEntry

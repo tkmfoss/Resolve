@@ -4,6 +4,8 @@ import { format, parseISO } from 'date-fns'
 import { repository } from '../../data/repository'
 import type { Habit, Resolution } from '../../domain/types'
 import { useLocalToday } from '../../hooks/useLocalToday'
+import { BreakEditor } from './BreakEditor'
+import { breakOn } from '../../domain/breaks'
 import { calculateHabitStreaks, recentLocalDates } from '../../domain/analytics'
 import { ErrorMessage } from '../../components/ErrorMessage'
 import { dailyHistory, describeRecurrence, isScheduled, nextScheduledDate, scheduleAt, type ScheduleVersion } from '../../domain/recurrence'
@@ -172,7 +174,7 @@ export function HabitsPage() {
             <span>Description (optional)</span>
             <input aria-label="Habit description" value={description} onChange={e => setDescription(e.target.value)} />
           </label>
-          <ScheduleEditor draft={scheduleDraft} onChange={setScheduleDraft} today={today} editing={Boolean(editing)} />
+          <ScheduleEditor breaks={habits.find(h => h.id === editing)?.breaks} draft={scheduleDraft} onChange={setScheduleDraft} today={today} editing={Boolean(editing)} />
           <div className="mt-3 flex gap-3">
             <button className="button-primary">{editing ? 'Save habit' : 'Add habit'}</button>
             {editing && (
@@ -196,10 +198,10 @@ export function HabitsPage() {
               .slice(0, 5)
             const todayDone = checkIns.some(c => c.habitId === h.id && c.date === today)
             const checkPending = pendingCheckIns.has(`${h.id}:${today}`)
-            const streak = calculateHabitStreaks(checkIns, h.id, today, h.scheduleHistory)
-            const scheduledToday = isScheduled(h.scheduleHistory, today)
+            const streak = calculateHabitStreaks(checkIns, h.id, today, h.scheduleHistory, h.breaks)
+            const scheduledToday = isScheduled(h.scheduleHistory, today, h.breaks)
             const rule = scheduleAt(h.scheduleHistory, today)
-            const next = nextScheduledDate(h.scheduleHistory, today)
+            const next = nextScheduledDate(h.scheduleHistory, today, h.breaks)
 
             return (
               <li key={h.id} className="py-4">
@@ -227,19 +229,19 @@ export function HabitsPage() {
 
                     <p className="text-muted mt-2">{rule ? describeRecurrence(rule) : 'Not started'} · {next ? 'Next: ' + next : 'No upcoming dates'}</p>
                     {(h.scheduleHistory ?? []).filter(v => v.effectiveFrom > today).map(v => <p key={v.effectiveFrom} className="text-muted">From {v.effectiveFrom}: {describeRecurrence(v.recurrence)}</p>)}
-                    {!scheduledToday && <p className="text-muted">Not scheduled today</p>}
+                    {!scheduledToday && !breakOn(h.breaks, today) && <p className="text-muted">Not scheduled today</p>}
                     <div className="streak-pills" aria-label={`${h.title} streak summary`}>
                       <span className="streak-pill">Current streak: {streak.currentStreak}d</span>
                       <span className="streak-pill">Best: {streak.longestStreak}d</span>
-                      <span className="streak-pill">7d: {streak.rate7d}%</span>
+                      <span className="streak-pill">7d: {streak.expected7d ? streak.rate7d + '%' : '—'}</span>
                     </div>
 
                     {!h.archived && (
                       <div className="backfill-strip" role="group" aria-label={`Last 7 days for ${h.title}`}>
                         {weekDates.map(day => {
                           const dayDone = checkIns.some(c => c.habitId === h.id && c.date === day)
-                          const scheduled = isScheduled(h.scheduleHistory, day)
-                          const status = dayDone ? 'Completed' : !scheduled ? 'Unscheduled' : day < today ? 'Missed' : 'Scheduled'
+                          const scheduled = isScheduled(h.scheduleHistory, day, h.breaks)
+                          const status = breakOn(h.breaks, day) ? 'On break' : dayDone ? 'Completed' : !scheduled ? 'Unscheduled' : day < today ? 'Missed' : 'Scheduled'
                           const dayPending = pendingCheckIns.has(`${h.id}:${day}`)
                           const parsed = parseISO(day)
                           return (
@@ -301,6 +303,7 @@ export function HabitsPage() {
                     </button>
                   </div>
                 </div>
+                {!h.archived && <BreakEditor habit={h} today={today} refresh={refresh} />}
               </li>
             )
           })}

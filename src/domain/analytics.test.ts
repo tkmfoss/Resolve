@@ -52,6 +52,8 @@ describe('calculateHabitStreaks', () => {
     expect(calculateHabitStreaks([], 'h1', '2026-12-08')).toEqual({
       currentStreak: 0,
       longestStreak: 0,
+      expected7d: 7,
+      expected30d: 30,
       rate7d: 0,
       rate30d: 0,
       checked7d: 0,

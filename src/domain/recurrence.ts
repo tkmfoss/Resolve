@@ -1,3 +1,4 @@
+import { breakOn, type HabitBreak } from './breaks'
 import { parseISO } from 'date-fns'
 import { addCalendarDays, calendarDaysBetween, isValidDateString } from './dates'
 
@@ -71,7 +72,8 @@ export function scheduleAt(history: readonly ScheduleVersion[] | undefined, day:
   }
 }
 
-export function isScheduled(history: readonly ScheduleVersion[] | undefined, day: string): boolean {
+export function isScheduled(history: readonly ScheduleVersion[] | undefined, day: string, breaks?: readonly HabitBreak[]): boolean {
+  if (breakOn(breaks, day)) return false
   const rule = scheduleAt(history, day)
   if (!rule || !date(day) || (rule.startDate && day < rule.startDate) || (rule.endDate && day > rule.endDate)) return false
   switch (rule.kind) {
@@ -126,7 +128,7 @@ function occurrence(rule: Recurrence, lower: string, upper: string, forward: boo
   return candidate && candidate >= lo && candidate <= hi ? candidate : undefined
 }
 
-function find(history: readonly ScheduleVersion[] | undefined, day: string, forward: boolean): string | undefined {
+function findOccurrence(history: readonly ScheduleVersion[] | undefined, day: string, forward: boolean): string | undefined {
   if (!date(day)) return
   const versions = history ?? dailyHistory()
   for (let step = 0; step < versions.length; step++) {
@@ -142,23 +144,47 @@ function find(history: readonly ScheduleVersion[] | undefined, day: string, forw
   }
 }
 
-/** Inclusive searches; pass day +/- 1 for strictly next/previous. */
-export const nextScheduledDate = (history: readonly ScheduleVersion[] | undefined, day: string) => find(history, day, true)
-export const previousScheduledDate = (history: readonly ScheduleVersion[] | undefined, day: string) => find(history, day, false)
+// Jump over the entire break, then resolve the schedule version at the new date.
+function find(history: readonly ScheduleVersion[] | undefined, day: string, forward: boolean, breaks?: readonly HabitBreak[]) {
+  let result = findOccurrence(history, day, forward)
+  while (result) {
+    const range = breakOn(breaks, result)
+    if (!range) return result
+    const edge = forward ? move(range.end, 1) : move(range.start, -1)
+    if (!edge) return
+    result = findOccurrence(history, edge, forward)
+  }
+}
 
-export function scheduledDates(history: readonly ScheduleVersion[] | undefined, from: string, to: string): string[] {
+/** Inclusive searches; pass day +/- 1 for strictly next/previous. */
+export const nextScheduledDate = (history: readonly ScheduleVersion[] | undefined, day: string, breaks?: readonly HabitBreak[]) => find(history, day, true, breaks)
+export const previousScheduledDate = (history: readonly ScheduleVersion[] | undefined, day: string, breaks?: readonly HabitBreak[]) => find(history, day, false, breaks)
+
+export function scheduledDates(history: readonly ScheduleVersion[] | undefined, from: string, to: string, breaks?: readonly HabitBreak[]): string[] {
   if (!date(from) || !date(to) || from > to) return []
   const result: string[] = []
-  let day = nextScheduledDate(history, from)
+  let day = nextScheduledDate(history, from, breaks)
   while (day && day <= to) {
     result.push(day)
     const after = move(day, 1)
-    day = after ? nextScheduledDate(history, after) : undefined
+    day = after ? nextScheduledDate(history, after, breaks) : undefined
   }
   return result
 }
 
-export function countScheduledDates(history: readonly ScheduleVersion[] | undefined, from: string, to: string): number {
+export function countScheduledDates(history: readonly ScheduleVersion[] | undefined, from: string, to: string, breaks?: readonly HabitBreak[]): number {
+  let count = countOccurrences(history, from, to)
+  if (!count) return 0
+  // Persisted ranges are disjoint. Subtract only the occurrences within each intersection.
+  for (const range of breaks ?? []) {
+    if (range.start <= to && range.end >= from) {
+      count -= countOccurrences(history, later(from, range.start), earlier(to, range.end))
+    }
+  }
+  return count
+}
+
+function countOccurrences(history: readonly ScheduleVersion[] | undefined, from: string, to: string): number {
   if (!date(from) || !date(to) || from > to) return 0
   const versions = history ?? dailyHistory()
   let count = 0

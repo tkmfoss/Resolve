@@ -1,3 +1,5 @@
+import { restoreHabitSchedule } from './habitBackup'
+import { breakOn } from '../domain/breaks'
 import { readMilestones } from '../domain/milestones'
 import { db } from './database'
 import {
@@ -105,6 +107,7 @@ export async function applyBackupMergePlan(
         throw new StaleMergePlanError()
       }
 
+      const effectiveHabits = new Map(currentSnapshot.habits.map(h => [h.id, h]))
       const toPutResolutions: Resolution[] = []
       const toPutHabits: Habit[] = []
       const toPutEntries: ProgressEntry[] = []
@@ -137,8 +140,9 @@ export async function applyBackupMergePlan(
           const resolution = item.record as Resolution
           // Check the nested data again at the transaction boundary.
           toPutResolutions.push({ ...resolution, ...readMilestones(resolution, resolution) })
-        } else if (item.entityType === 'habit') toPutHabits.push(item.record as Habit)
-        else if (item.entityType === 'entry') toPutEntries.push(item.record as ProgressEntry)
+        } else if (item.entityType === 'habit') {
+          toPutHabits.push(restoreHabitSchedule(item.record as Habit, effectiveHabits.get(item.record.id)))
+        } else if (item.entityType === 'entry') toPutEntries.push(item.record as ProgressEntry)
         else if (item.entityType === 'checkIn') toPutCheckIns.push(item.record as CheckIn)
         else if (item.entityType === 'review') toPutReviews.push(item.record as ResolutionReview)
       }
@@ -153,11 +157,19 @@ export async function applyBackupMergePlan(
       )
       const validEntries = toPutEntries.filter(e => effectiveResolutionIds.has(e.resolutionId))
 
-      const effectiveHabitIds = new Set([
-        ...currentSnapshot.habits.map(h => h.id),
-        ...validHabits.map(h => h.id),
-      ])
-      const validCheckIns = toPutCheckIns.filter(c => effectiveHabitIds.has(c.habitId))
+      for (const habit of validHabits) effectiveHabits.set(habit.id, habit)
+      const validCheckIns = toPutCheckIns.filter(c => effectiveHabits.has(c.habitId))
+
+      // Conflict decisions can combine a local check-in with an imported break or vice versa.
+      const effectiveChecks = new Map(currentSnapshot.checkIns.map(c => [c.id, c]))
+      for (const id of checkInIdsToDelete) effectiveChecks.delete(id)
+      for (const check of validCheckIns) effectiveChecks.set(check.id, check)
+      for (const check of effectiveChecks.values()) {
+        const habit = effectiveHabits.get(check.habitId)
+        if (habit && breakOn(habit.breaks, check.date)) {
+          throw new Error('A break for "' + habit.title + '" overlaps a check-in on ' + check.date + '.')
+        }
+      }
 
       if (checkInIdsToDelete.length > 0) await db.checkIns.bulkDelete(checkInIdsToDelete)
       if (reviewIdsToDelete.length > 0) await db.reviews.bulkDelete(reviewIdsToDelete)
