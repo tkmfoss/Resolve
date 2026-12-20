@@ -1,3 +1,4 @@
+import type { HabitBreak } from './breaks'
 import type { ScheduleVersion } from './recurrence'
 
 export type Milestone = {
@@ -15,7 +16,7 @@ export type Resolution = {
   startDate: string; deadline: string; archived: boolean; createdAt: string; updatedAt: string
 }
 export type ProgressEntry = { id: string; resolutionId: string; value: number; date: string; note: string; createdAt: string; updatedAt: string }
-export type Habit = { scheduleHistory?: ScheduleVersion[]; id: string; title: string; description: string; resolutionId?: string; archived: boolean; createdAt: string; updatedAt: string }
+export type Habit = { breaks?: HabitBreak[]; scheduleHistory?: ScheduleVersion[]; id: string; title: string; description: string; resolutionId?: string; archived: boolean; createdAt: string; updatedAt: string }
 export type CheckIn = { id: string; habitId: string; date: string; createdAt: string }
 export type ResolutionDraft = Omit<Resolution, 'id' | 'archived' | 'createdAt' | 'updatedAt'>
 

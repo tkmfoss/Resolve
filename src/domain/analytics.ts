@@ -1,3 +1,4 @@
+import type { HabitBreak } from './breaks'
 import { addDays, differenceInCalendarDays, parseISO } from 'date-fns'
 import { isValidDateString, localDateString } from './dates'
 import { progressPercent, resolutionProgress } from './progress'
@@ -7,6 +8,8 @@ import type { CheckIn, ProgressEntry, Resolution } from './types'
 export interface HabitStreakSummary {
   currentStreak: number
   longestStreak: number
+  expected7d: number
+  expected30d: number
   rate7d: number
   rate30d: number
   checked7d: number
@@ -57,13 +60,14 @@ export function calculateHabitStreaks(
   habitId: string,
   today = localDateString(),
   history?: readonly ScheduleVersion[],
+  breaks?: readonly HabitBreak[],
 ): HabitStreakSummary {
   const uniqueDates = [...new Set(checkIns
-    .filter(item => item.habitId === habitId && isValidDateString(item.date) && item.date <= today && isScheduled(history, item.date))
+    .filter(item => item.habitId === habitId && isValidDateString(item.date) && item.date <= today && isScheduled(history, item.date, breaks))
     .map(item => item.date))].sort()
   const dateSet = new Set(uniqueDates)
-  const previous = (day: string) => previousScheduledDate(history, shiftLocalDate(day, -1))
-  let cursor = previousScheduledDate(history, today)
+  const previous = (day: string) => previousScheduledDate(history, shiftLocalDate(day, -1), breaks)
+  let cursor = previousScheduledDate(history, today, breaks)
   // Today's occurrence is not missed until the day ends.
   if (cursor === today && !dateSet.has(today)) cursor = previous(today)
   let currentStreak = 0
@@ -81,10 +85,10 @@ export function calculateHabitStreaks(
   const start30d = shiftLocalDate(today, -29)
   const checked7d = uniqueDates.filter(day => day >= start7d).length
   const checked30d = uniqueDates.filter(day => day >= start30d).length
-  const expected7d = countScheduledDates(history, start7d, today)
-  const expected30d = countScheduledDates(history, start30d, today)
+  const expected7d = countScheduledDates(history, start7d, today, breaks)
+  const expected30d = countScheduledDates(history, start30d, today, breaks)
   return {
-    currentStreak, longestStreak, checked7d, checked30d,
+    currentStreak, longestStreak, checked7d, checked30d, expected7d, expected30d,
     rate7d: expected7d ? Math.round(checked7d / expected7d * 100) : 0,
     rate30d: expected30d ? Math.round(checked30d / expected30d * 100) : 0,
     lastCheckInDate: uniqueDates[uniqueDates.length - 1] ?? null,

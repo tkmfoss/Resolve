@@ -15,7 +15,7 @@ export function Dashboard() {
   const [resolutions, setResolutions] = useState<Resolution[]>([]); const [entries, setEntries] = useState<ProgressEntry[]>([]); const [habits, setHabits] = useState<Habit[]>([]); const [checkIns, setCheckIns] = useState<CheckIn[]>([]); const [error, setError] = useState('')
   async function refresh() { const [r,e,h,c] = await Promise.all([repository.resolutions(), repository.entries(), repository.habits(), repository.checkIns()]); setResolutions(r); setEntries(e); setHabits(h); setCheckIns(c) }
   useEffect(() => { void refresh().catch(() => setError('Could not load your local data. Your browser storage may be unavailable.')) }, [])
-  const today = useLocalToday(); const activeHabits = habits.filter(h => !h.archived && isScheduled(h.scheduleHistory, today)); const done = (id: string) => checkIns.some(c => c.habitId === id && c.date === today)
+  const today = useLocalToday(); const activeHabits = habits.filter(h => !h.archived && isScheduled(h.scheduleHistory, today, h.breaks)); const done = (id: string) => checkIns.some(c => c.habitId === id && c.date === today)
   async function toggle(id: string, checked: boolean) {
     setCheckIns(current => checked ? [...current, { id: `pending-${id}-${today}`, habitId: id, date: today, createdAt: '' }] : current.filter(item => item.habitId !== id || item.date !== today))
     try {

@@ -1,3 +1,4 @@
+import { changeBreaks, type BreakChange } from '../domain/breaks'
 import { readMilestones, sameMilestones } from '../domain/milestones'
 import { isResolutionComplete } from '../domain/progress'
 import { db, createId } from './database'
@@ -92,9 +93,22 @@ export const repository = {
       const scheduleHistory = existing
         ? schedule ? appendSchedule(existing.scheduleHistory, schedule, localDateString()) : normalizeScheduleHistory(existing.scheduleHistory)
         : schedule ? normalizeScheduleHistory([schedule]) : dailyHistory()
-      const record: Habit = { ...draft, scheduleHistory, id: id ?? createId(), archived: existing?.archived ?? false, createdAt: existing?.createdAt ?? now, updatedAt: now }
+      const record: Habit = { ...draft, breaks: existing?.breaks, scheduleHistory, id: id ?? createId(), archived: existing?.archived ?? false, createdAt: existing?.createdAt ?? now, updatedAt: now }
       await db.habits.put(record)
       return record.id
+    })
+  },
+  async changeHabitBreak(id: string, change: BreakChange) {
+    await db.transaction('rw', db.habits, db.checkIns, async () => {
+      const habit = await db.habits.get(id)
+      if (!habit || habit.archived) throw new Error('Choose an active habit.')
+      const breaks = changeBreaks(habit.breaks, change, localDateString())
+      if (change.action === 'schedule') {
+        const { start, end } = change.range
+        const checked = await db.checkIns.where('[habitId+date]').between([id, start], [id, end], true, true).first()
+        if (checked) throw new Error('This break includes an existing check-in on ' + checked.date + '.')
+      }
+      await db.habits.update(id, { breaks, updatedAt: timestamp() })
     })
   },
   async archiveHabit(id: string, archived: boolean) { await db.habits.update(id, { archived, updatedAt: timestamp() }) },
@@ -109,7 +123,7 @@ export const repository = {
       if (!isValidDateString(date) || isFutureDate(date)) throw new Error('Check-ins need a valid date that is not in the future.')
       await db.transaction('rw', db.habits, db.checkIns, async () => {
         const habit = await db.habits.get(habitId)
-        if (!habit || !isScheduled(habit.scheduleHistory, date)) throw new Error('This habit is not scheduled for that date.')
+        if (!habit || !isScheduled(habit.scheduleHistory, date, habit.breaks)) throw new Error('This habit is not scheduled for that date.')
         const record: CheckIn = { id: createId(), habitId, date, createdAt: timestamp() }
         await db.checkIns.put(record)
       })

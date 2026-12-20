@@ -1,10 +1,12 @@
+import type { HabitBreak } from '../../domain/breaks'
 import { useMemo } from 'react'
 import { addCalendarDays } from '../../domain/dates'
 import { describeRecurrence, scheduledDates, type Recurrence } from '../../domain/recurrence'
 
 import { recurrenceFromDraft, type ScheduleDraft } from './scheduleDraft'
 
-export function ScheduleEditor({ draft, onChange, today, editing }: {
+export function ScheduleEditor({ draft, onChange, today, editing, breaks }: {
+  breaks?: HabitBreak[]
   draft: ScheduleDraft; onChange: (draft: ScheduleDraft) => void; today: string; editing: boolean
 }) {
   const update = (patch: Partial<ScheduleDraft>) => onChange({ ...draft, ...patch })
@@ -12,12 +14,12 @@ export function ScheduleEditor({ draft, onChange, today, editing }: {
     try {
       const rule = recurrenceFromDraft(draft)
       const from = editing && draft.effectiveFrom > today ? draft.effectiveFrom : today
-      const dates = scheduledDates([{ effectiveFrom: from, recurrence: rule }], from, addCalendarDays(from, 29))
+      const dates = scheduledDates([{ effectiveFrom: from, recurrence: rule }], from, addCalendarDays(from, 29), breaks)
       return { description: describeRecurrence(rule), dates: dates.slice(0, 7), error: '' }
     } catch (error) {
       return { description: '', dates: [], error: error instanceof Error ? error.message : 'Invalid schedule.' }
     }
-  }, [draft, today, editing])
+  }, [draft, today, editing, breaks])
 
   return <fieldset className="surface-panel mt-4 p-4">
     <legend className="font-medium">Habit schedule</legend>

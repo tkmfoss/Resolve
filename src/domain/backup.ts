@@ -1,4 +1,5 @@
 import { readMilestones } from './milestones'
+import { normalizeBreaks } from './breaks'
 import { normalizeScheduleHistory } from './recurrence'
 import { isValidDateString, validateResolutionDates } from './dates'
 import type { CheckIn, Habit, ProgressEntry, Resolution, ResolutionReview } from './types'
@@ -375,10 +376,22 @@ export function validateBackupData(
       }
     }
 
+    const local = existingSnapshot?.habits.find(h => h.id === item.id)
+    const rawBreaks = item.breaks === undefined ? local?.breaks : item.breaks
+    let breaks: Habit['breaks']
+    try {
+      if (rawBreaks !== undefined) breaks = normalizeBreaks(rawBreaks)
+    } catch {
+      fatalErrors.push({
+        entityType: 'habit', index, recordId: item.id, code: 'invalid-breaks',
+        message: 'Invalid or overlapping breaks for habit "' + item.title + '".',
+      })
+      return
+    }
     let scheduleHistory: Habit['scheduleHistory']
     try {
       scheduleHistory = normalizeScheduleHistory(item.scheduleHistory === undefined
-        ? existingSnapshot?.habits.find(h => h.id === item.id)?.scheduleHistory
+        ? local?.scheduleHistory
         : item.scheduleHistory)
     } catch {
       recordIssues.push({ entityType: 'habit', index, recordId: item.id, code: 'invalid-schedule-history', message: 'Invalid habit schedule history.' })
@@ -387,6 +400,7 @@ export function validateBackupData(
     seenHabitIds.add(item.id)
     collections.habits.push({
       scheduleHistory,
+      ...(breaks ? { breaks } : {}),
       id: item.id,
       title: item.title,
       description: isString(item.description) ? item.description : '',
