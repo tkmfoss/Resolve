@@ -37,9 +37,10 @@ export function ResolutionsPage() {
         {current ? (
           <ResolutionForm
             initial={current}
+            resolutions={resolutions}
             onCancel={() => navigate('/resolutions')}
             onSave={async draft => {
-              await repository.saveResolution(draft, id)
+              await repository.saveResolution(draft, id, current)
               navigate(`/resolutions/${id}`)
             }}
           />
@@ -47,6 +48,7 @@ export function ResolutionsPage() {
           <ErrorMessage>Resolution not found.</ErrorMessage>
         ) : (
           <ResolutionForm
+            resolutions={resolutions}
             onCancel={() => navigate('/resolutions')}
             onSave={async (draft: ResolutionDraft) => {
               const newId = await repository.saveResolution(draft)
