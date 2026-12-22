@@ -10,6 +10,8 @@ export type Milestone = {
 }
 
 export type Resolution = {
+  prerequisiteIds?: string[]
+  remainingDays?: number | null
   milestones?: Milestone[]
   milestoneRollup?: boolean
   id: string; title: string; description: string; category: string; target: number; unit: string

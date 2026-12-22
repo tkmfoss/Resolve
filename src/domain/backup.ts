@@ -1,3 +1,4 @@
+import { readDependencyFields } from './dependencies'
 import { readMilestones } from './milestones'
 import { normalizeBreaks } from './breaks'
 import { normalizeScheduleHistory } from './recurrence'
@@ -234,9 +235,17 @@ export function validateBackupData(
       })
       return
     }
+    let dependencyFields
+    try {
+      dependencyFields = readDependencyFields(item, localResolutions.get(item.id))
+    } catch (error) {
+      fatalErrors.push({ entityType: 'resolution', index, recordId: item.id, code: 'invalid-dependencies',
+        message: 'Resolution “' + item.title + '”: ' + (error instanceof Error ? error.message : 'Invalid dependencies.') })
+      return
+    }
     seenResolutionIds.add(item.id)
     collections.resolutions.push({
-      ...fields,
+      ...fields, ...dependencyFields,
       id: item.id,
       title: item.title,
       description: isString(item.description) ? item.description : '',
