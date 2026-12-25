@@ -1,3 +1,4 @@
+import { readDependencyFields, topologicalOrder } from '../domain/dependencies'
 import { restoreHabitSchedule } from './habitBackup'
 import { breakOn } from '../domain/breaks'
 import { readMilestones } from '../domain/milestones'
@@ -105,6 +106,7 @@ export async function applyBackupMergePlan(
         throw new StaleMergePlanError()
       }
 
+      const effectiveResolutions = new Map(currentSnapshot.resolutions.map(r => [r.id, r]))
       const effectiveHabits = new Map(currentSnapshot.habits.map(h => [h.id, h]))
       const toPutResolutions: Resolution[] = []
       const toPutHabits: Habit[] = []
@@ -139,7 +141,10 @@ export async function applyBackupMergePlan(
         if (item.entityType === 'resolution') {
           const resolution = item.record as Resolution
           // Check the nested data again at the transaction boundary.
-          toPutResolutions.push({ ...resolution, ...readMilestones(resolution, resolution) })
+          const normalized = { ...resolution, ...readMilestones(resolution, resolution),
+            ...readDependencyFields(resolution, effectiveResolutions.get(resolution.id)) }
+          toPutResolutions.push(normalized)
+          effectiveResolutions.set(normalized.id, normalized)
         } else if (item.entityType === 'habit') {
           toPutHabits.push(restoreHabitSchedule(item.record as Habit, effectiveHabits.get(item.record.id)))
         } else if (item.entityType === 'entry') toPutEntries.push(item.record as ProgressEntry)
@@ -147,10 +152,9 @@ export async function applyBackupMergePlan(
         else if (item.entityType === 'review') toPutReviews.push(item.record as ResolutionReview)
       }
 
-      const effectiveResolutionIds = new Set([
-        ...currentSnapshot.resolutions.map(r => r.id),
-        ...toPutResolutions.map(r => r.id),
-      ])
+      // Validate the selected combined graph, not either source in isolation.
+      topologicalOrder([...effectiveResolutions.values()])
+      const effectiveResolutionIds = new Set(effectiveResolutions.keys())
 
       const validHabits = toPutHabits.filter(
         h => !h.resolutionId || effectiveResolutionIds.has(h.resolutionId),

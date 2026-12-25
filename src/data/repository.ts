@@ -1,3 +1,4 @@
+import { readDependencyFields, sameDependencyFields, topologicalOrder } from '../domain/dependencies'
 import { changeBreaks, type BreakChange } from '../domain/breaks'
 import { readMilestones, sameMilestones } from '../domain/milestones'
 import { isResolutionComplete } from '../domain/progress'
@@ -36,16 +37,22 @@ export const repository = {
   deleteReview(id: string) {
     return db.reviews.delete(id)
   },
-  async saveResolution(draft: ResolutionDraft, id?: string): Promise<string> {
+  async saveResolution(draft: ResolutionDraft, id?: string, previous?: Resolution): Promise<string> {
     if (!draft.title.trim()) throw new Error('Resolution title cannot be blank.')
     return db.transaction('rw', db.resolutions, async () => {
       const existing = id ? await db.resolutions.get(id) : undefined
+      if (id && !existing) throw new Error('This resolution no longer exists.')
+      if (previous && existing && !sameDependencyFields(previous, existing)) {
+        throw new Error('Prerequisites changed in another tab. Reload before editing the plan.')
+      }
       const now = timestamp()
       const record: Resolution = {
-        ...draft, ...readMilestones(draft, draft, existing),
+        ...draft, ...readMilestones(draft, draft, existing), ...readDependencyFields(draft, existing),
         id: id ?? createId(), archived: existing?.archived ?? false,
         createdAt: existing?.createdAt ?? now, updatedAt: now,
       }
+      const others = (await db.resolutions.toArray()).filter(r => r.id !== record.id)
+      topologicalOrder([...others, record])
       await db.resolutions.put(record)
       return record.id
     })
@@ -73,6 +80,8 @@ export const repository = {
     await db.transaction('rw', db.resolutions, db.entries, db.habits, db.deletedResolutions, async () => {
       const resolution = await db.resolutions.get(id)
       if (!resolution) throw new Error('This resolution no longer exists.')
+      const dependent = (await db.resolutions.toArray()).find(r => r.prerequisiteIds?.includes(id))
+      if (dependent) throw new Error('Remove this prerequisite from “' + dependent.title + '” before deleting it.')
       const entries = await db.entries.where('resolutionId').equals(id).toArray()
       const linkedHabits = await db.habits.where('resolutionId').equals(id).toArray()
       const deleted: DeletedResolution = { id, deletedAt: timestamp(), resolution, entries, linkedHabits }
@@ -87,6 +96,7 @@ export const repository = {
       const deleted = await db.deletedResolutions.get(id)
       if (!deleted) throw new Error('This item is no longer in the recycle bin.')
       if (await db.resolutions.get(id)) throw new Error('A resolution with this ID already exists. Remove the conflicting resolution before restoring.')
+      topologicalOrder([...(await db.resolutions.toArray()), deleted.resolution])
       const entryIds = new Set((await db.entries.toArray()).map(e => e.id))
       if (deleted.entries.some(e => entryIds.has(e.id))) throw new Error('A progress entry ID conflicts with current data. No changes were made.')
       await db.resolutions.add(deleted.resolution)

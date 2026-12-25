@@ -1,3 +1,4 @@
+import { readDependencyFields } from './dependencies'
 import { readMilestones } from './milestones'
 import { normalizeBreaks } from './breaks'
 import { normalizeScheduleHistory } from './recurrence'
@@ -240,9 +241,17 @@ export function validateBackupData(
       })
       return
     }
+    let dependencyFields
+    try {
+      dependencyFields = readDependencyFields(item, localResolutions.get(item.id))
+    } catch (error) {
+      fatalErrors.push({ entityType: 'resolution', index, recordId: item.id, code: 'invalid-dependencies',
+        message: 'Resolution “' + item.title + '”: ' + (error instanceof Error ? error.message : 'Invalid dependencies.') })
+      return
+    }
     seenResolutionIds.add(item.id)
     collections.resolutions.push({
-      ...fields,
+      ...fields, ...dependencyFields,
       id: item.id,
       title: item.title,
       description: isString(item.description) ? item.description : '',
@@ -563,6 +572,12 @@ export function validateBackupData(
     }
     if (deletedIds.has(item.id)) {
       recordIssues.push({ entityType: 'backup', index, recordId: item.id, code: 'duplicate-deleted-resolution', message: `Duplicate recycle bin item "${item.id}" was skipped.` })
+      return
+    }
+    const nested = validateBackupData({ format: BACKUP_FORMAT, version: SUPPORTED_BACKUP_VERSION,
+      resolutions: [item.resolution], entries: item.entries, habits: [], checkIns: [], reviews: [] })
+    if (!nested.valid || nested.recordIssues.length || item.entries.some(entry => !isRecord(entry) || entry.resolutionId !== item.id) || item.linkedHabits.some(habit => !isRecord(habit) || !isNonEmptyString(habit.id) || habit.resolutionId !== item.id)) {
+      fatalErrors.push({ entityType: 'backup', index, recordId: item.id, code: 'invalid-deleted-resolution', message: `Recycle bin item "${item.id}" contains invalid recovery data.` })
       return
     }
     deletedIds.add(item.id)

@@ -1,3 +1,4 @@
+import { sameDependencyFields } from './dependencies'
 import { sameMilestones } from './milestones'
 import { normalizeScheduleHistory } from './recurrence'
 import type { CheckIn, Habit, ProgressEntry, Resolution, ResolutionReview } from './types'
@@ -82,7 +83,7 @@ function recordsEqual(entityType: BackupEntityType, a: BackupRecordUnion, b: Bac
       r1.startDate === r2.startDate &&
       r1.deadline === r2.deadline &&
       r1.archived === r2.archived &&
-      sameMilestones(r1, r2)
+      sameMilestones(r1, r2) && sameDependencyFields(r1, r2)
     )
   }
   if (entityType === 'entry') {
