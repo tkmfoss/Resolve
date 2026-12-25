@@ -21,3 +21,5 @@ export type CheckIn = { id: string; habitId: string; date: string; createdAt: st
 export type ResolutionDraft = Omit<Resolution, 'id' | 'archived' | 'createdAt' | 'updatedAt'>
 
 export type ResolutionReview = { id: string; date: string; rating: number; reflection: string; nextStep: string; createdAt: string; updatedAt: string }
+
+export type DeletedResolution = { id: string; deletedAt: string; resolution: Resolution; entries: ProgressEntry[]; linkedHabits: Habit[] }
