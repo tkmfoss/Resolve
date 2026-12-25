@@ -9,8 +9,9 @@ import { CoachPage } from './features/coach/CoachPage'
 import { InsightsPage } from './features/insights/InsightsPage'
 import { ReviewsPage } from './features/reviews/ReviewsPage'
 import { SettingsPage } from './features/settings/SettingsPage'
+import { RecycleBinPage } from './features/resolutions/RecycleBinPage'
 
 export default function App() {
   useReminder()
-  return <HashRouter><Routes><Route element={<Layout />}><Route index element={<Dashboard />} /><Route path="resolutions" element={<ResolutionsPage />} /><Route path="resolutions/new" element={<ResolutionsPage />} /><Route path="resolutions/:id/edit" element={<ResolutionsPage />} /><Route path="resolutions/:id" element={<ResolutionDetail />} /><Route path="habits" element={<HabitsPage />} /><Route path="coach" element={<CoachPage />} /><Route path="insights" element={<InsightsPage />} /><Route path="reviews" element={<ReviewsPage />} /><Route path="settings" element={<SettingsPage />} /></Route></Routes></HashRouter>
+  return <HashRouter><Routes><Route element={<Layout />}><Route index element={<Dashboard />} /><Route path="resolutions" element={<ResolutionsPage />} /><Route path="resolutions/new" element={<ResolutionsPage />} /><Route path="resolutions/:id/edit" element={<ResolutionsPage />} /><Route path="resolutions/:id" element={<ResolutionDetail />} /><Route path="habits" element={<HabitsPage />} /><Route path="coach" element={<CoachPage />} /><Route path="insights" element={<InsightsPage />} /><Route path="reviews" element={<ReviewsPage />} /><Route path="settings" element={<SettingsPage />} /><Route path="recycle-bin" element={<RecycleBinPage />} /></Route></Routes></HashRouter>
 }

@@ -18,7 +18,7 @@ import {
   type ConflictStrategy,
   type MergePlan,
 } from '../domain/merge'
-import type { CheckIn, Habit, ProgressEntry, Resolution, ResolutionReview } from '../domain/types'
+import type { CheckIn, DeletedResolution, Habit, ProgressEntry, Resolution, ResolutionReview } from '../domain/types'
 
 export class StaleMergePlanError extends Error {
   constructor(message = 'Local data changed after the recovery preview was generated. Refresh the preview and try again.') {
@@ -39,20 +39,22 @@ export interface ApplyMergeResult {
     habits: number
     checkIns: number
     reviews: number
+    deletedResolutions: number
   }
   totalApplied: number
   skippedCount: number
 }
 
 export async function loadLocalSnapshot(): Promise<DatabaseSnapshot> {
-  const [resolutions, entries, habits, checkIns, reviews] = await Promise.all([
+  const [resolutions, entries, habits, checkIns, reviews, deletedResolutions] = await Promise.all([
     db.resolutions.toArray(),
     db.entries.toArray(),
     db.habits.toArray(),
     db.checkIns.toArray(),
     db.reviews.toArray(),
+    db.deletedResolutions.toArray(),
   ])
-  return { resolutions, entries, habits, checkIns, reviews }
+  return { resolutions, entries, habits, checkIns, reviews, deletedResolutions }
 }
 
 export async function exportBackupPayload(): Promise<ResolveBackupPayload> {
@@ -70,7 +72,7 @@ export async function previewBackupImport(
       validation: {
         valid: false,
         payload: null,
-        collections: { resolutions: [], entries: [], habits: [], checkIns: [], reviews: [] },
+        collections: { resolutions: [], entries: [], habits: [], checkIns: [], reviews: [], deletedResolutions: [] },
         fatalErrors: [parsed.error],
         recordIssues: [],
       },
@@ -96,11 +98,7 @@ export async function applyBackupMergePlan(
 
   return db.transaction(
     'rw',
-    db.resolutions,
-    db.entries,
-    db.habits,
-    db.checkIns,
-    db.reviews,
+    [db.resolutions, db.entries, db.habits, db.checkIns, db.reviews, db.deletedResolutions],
     async () => {
       const currentSnapshot = await loadLocalSnapshot()
       if (computeSnapshotDigest(currentSnapshot) !== plan.snapshotDigest) {
@@ -115,6 +113,8 @@ export async function applyBackupMergePlan(
       const toPutReviews: ResolutionReview[] = []
       const checkInIdsToDelete: string[] = []
       const reviewIdsToDelete: string[] = []
+      const existingDeletedIds = new Set((currentSnapshot.deletedResolutions ?? []).map(item => item.id))
+      const toPutDeleted: DeletedResolution[] = (plan.deletedResolutions ?? []).filter(item => !existingDeletedIds.has(item.id))
 
       let skippedCount = plan.invalidIssues.length
 
@@ -179,6 +179,7 @@ export async function applyBackupMergePlan(
       if (validEntries.length > 0) await db.entries.bulkPut(validEntries)
       if (validCheckIns.length > 0) await db.checkIns.bulkPut(validCheckIns)
       if (toPutReviews.length > 0) await db.reviews.bulkPut(toPutReviews)
+      if (toPutDeleted.length) await db.deletedResolutions.bulkPut(toPutDeleted)
 
       const appliedCounts = {
         resolutions: toPutResolutions.length,
@@ -186,13 +187,15 @@ export async function applyBackupMergePlan(
         habits: validHabits.length,
         checkIns: validCheckIns.length,
         reviews: toPutReviews.length,
+        deletedResolutions: toPutDeleted.length,
       }
       const totalApplied =
         appliedCounts.resolutions +
         appliedCounts.entries +
         appliedCounts.habits +
         appliedCounts.checkIns +
-        appliedCounts.reviews
+        appliedCounts.reviews +
+        appliedCounts.deletedResolutions
 
       return { appliedCounts, totalApplied, skippedCount }
     },

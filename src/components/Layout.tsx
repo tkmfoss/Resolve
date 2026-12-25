@@ -20,6 +20,7 @@ export function Layout() {
         <NavLink to="/coach" className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}><span>✦</span><span>Glop coach</span></NavLink>
         <NavLink to="/insights" className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}><span>◷</span><span>Insights</span></NavLink>
         <NavLink to="/reviews" className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}><span aria-hidden="true">✎</span><span>Reflections</span></NavLink>
+        <NavLink to="/recycle-bin" className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}><span aria-hidden="true">▱</span><span>Recycle bin</span></NavLink>
         <NavLink to="/settings" className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}><span>⚙</span><span>Settings</span></NavLink>
       </nav>
       <div className="sidebar-note"><span className="note-rule" /><p>A little progress, made visible.</p></div>
