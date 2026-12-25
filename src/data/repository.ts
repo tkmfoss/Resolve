@@ -3,7 +3,7 @@ import { changeBreaks, type BreakChange } from '../domain/breaks'
 import { readMilestones, sameMilestones } from '../domain/milestones'
 import { isResolutionComplete } from '../domain/progress'
 import { db, createId } from './database'
-import type { CheckIn, Habit, Milestone, ProgressEntry, Resolution, ResolutionDraft, ResolutionReview } from '../domain/types'
+import type { CheckIn, DeletedResolution, Habit, Milestone, ProgressEntry, Resolution, ResolutionDraft, ResolutionReview } from '../domain/types'
 import { isFutureDate, isValidDateString, localDateString } from '../domain/dates'
 import { appendSchedule, dailyHistory, isScheduled, normalizeScheduleHistory, type ScheduleVersion } from '../domain/recurrence'
 
@@ -16,6 +16,7 @@ export const repository = {
   checkIns: () => db.checkIns.toArray(),
   latestReview: () => db.reviews.orderBy('date').last(),
   reviews: () => db.reviews.orderBy('date').reverse().toArray(),
+  deletedResolutions: () => db.deletedResolutions.orderBy('deletedAt').reverse().toArray(),
   async saveReview(draft: Pick<ResolutionReview, 'date' | 'rating' | 'reflection' | 'nextStep'>) {
     if (!isValidDateString(draft.date) || isFutureDate(draft.date)) throw new Error('Enter a valid check-in date that is not in the future.')
     if (!Number.isInteger(draft.rating) || draft.rating < 1 || draft.rating > 5) throw new Error('Choose a rating from 1 to 5.')
@@ -76,14 +77,42 @@ export const repository = {
     await db.resolutions.update(id, { archived, updatedAt: timestamp() })
   },
   async deleteResolution(id: string) {
-    await db.transaction('rw', db.resolutions, db.entries, db.habits, async () => {
+    await db.transaction('rw', db.resolutions, db.entries, db.habits, db.deletedResolutions, async () => {
+      const resolution = await db.resolutions.get(id)
+      if (!resolution) throw new Error('This resolution no longer exists.')
       const dependent = (await db.resolutions.toArray()).find(r => r.prerequisiteIds?.includes(id))
       if (dependent) throw new Error('Remove this prerequisite from “' + dependent.title + '” before deleting it.')
+      const entries = await db.entries.where('resolutionId').equals(id).toArray()
+      const linkedHabits = await db.habits.where('resolutionId').equals(id).toArray()
+      const deleted: DeletedResolution = { id, deletedAt: timestamp(), resolution, entries, linkedHabits }
+      await db.deletedResolutions.put(deleted)
       await db.entries.where('resolutionId').equals(id).delete()
-      await db.habits.where('resolutionId').equals(id).modify({ resolutionId: undefined, updatedAt: timestamp() })
+      await db.habits.where('resolutionId').equals(id).modify({ resolutionId: undefined, updatedAt: deleted.deletedAt })
       await db.resolutions.delete(id)
     })
   },
+  async restoreResolution(id: string) {
+    return db.transaction('rw', db.resolutions, db.entries, db.habits, db.deletedResolutions, async () => {
+      const deleted = await db.deletedResolutions.get(id)
+      if (!deleted) throw new Error('This item is no longer in the recycle bin.')
+      if (await db.resolutions.get(id)) throw new Error('A resolution with this ID already exists. Remove the conflicting resolution before restoring.')
+      topologicalOrder([...(await db.resolutions.toArray()), deleted.resolution])
+      const entryIds = new Set((await db.entries.toArray()).map(e => e.id))
+      if (deleted.entries.some(e => entryIds.has(e.id))) throw new Error('A progress entry ID conflicts with current data. No changes were made.')
+      await db.resolutions.add(deleted.resolution)
+      if (deleted.entries.length) await db.entries.bulkAdd(deleted.entries)
+      let restoredHabits = 0
+      for (const habit of deleted.linkedHabits) {
+        const current = await db.habits.get(habit.id)
+        if (current && !current.resolutionId && current.updatedAt === deleted.deletedAt) {
+          await db.habits.update(current.id, { resolutionId: id, updatedAt: timestamp() }); restoredHabits++
+        }
+      }
+      await db.deletedResolutions.delete(id)
+      return { restoredHabits, skippedHabits: deleted.linkedHabits.length - restoredHabits }
+    })
+  },
+  permanentlyDeleteResolution(id: string) { return db.deletedResolutions.delete(id) },
   async saveEntry(entry: Omit<ProgressEntry, 'id' | 'createdAt' | 'updatedAt'>, id?: string) {
     if (!Number.isFinite(entry.value) || entry.value <= 0) throw new Error('Progress must be positive.')
     if (!isValidDateString(entry.date) || isFutureDate(entry.date)) throw new Error('Enter a valid progress date that is not in the future.')

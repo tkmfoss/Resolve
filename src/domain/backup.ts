@@ -3,7 +3,7 @@ import { readMilestones } from './milestones'
 import { normalizeBreaks } from './breaks'
 import { normalizeScheduleHistory } from './recurrence'
 import { isValidDateString, validateResolutionDates } from './dates'
-import type { CheckIn, Habit, ProgressEntry, Resolution, ResolutionReview } from './types'
+import type { CheckIn, DeletedResolution, Habit, ProgressEntry, Resolution, ResolutionReview } from './types'
 
 export const BACKUP_FORMAT = 'resolve-backup'
 export const SUPPORTED_BACKUP_VERSION = 1
@@ -19,6 +19,7 @@ export interface ResolveBackupPayload {
   habits: Habit[]
   checkIns: CheckIn[]
   reviews: ResolutionReview[]
+  deletedResolutions?: DeletedResolution[]
 }
 
 export interface DatabaseSnapshot {
@@ -27,6 +28,7 @@ export interface DatabaseSnapshot {
   habits: Habit[]
   checkIns: CheckIn[]
   reviews: ResolutionReview[]
+  deletedResolutions?: DeletedResolution[]
 }
 
 export interface BackupValidationIssue {
@@ -38,6 +40,7 @@ export interface BackupValidationIssue {
 }
 
 export interface ValidatedBackupCollections {
+  deletedResolutions?: DeletedResolution[]
   resolutions: Resolution[]
   entries: ProgressEntry[]
   habits: Habit[]
@@ -96,6 +99,7 @@ export function createBackupPayload(snapshot: DatabaseSnapshot, exportedAt = new
     habits: snapshot.habits,
     checkIns: snapshot.checkIns,
     reviews: snapshot.reviews,
+    deletedResolutions: snapshot.deletedResolutions ?? [],
   }
 }
 
@@ -115,6 +119,7 @@ export function validateBackupData(
     habits: [],
     checkIns: [],
     reviews: [],
+    deletedResolutions: [],
   }
 
   if (!isRecord(rawData)) {
@@ -143,6 +148,7 @@ export function validateBackupData(
   }
 
   const requiredArrays = ['resolutions', 'entries', 'habits', 'checkIns', 'reviews'] as const
+  if (rawData.deletedResolutions !== undefined && !Array.isArray(rawData.deletedResolutions)) fatalErrors.push({ entityType: 'backup', code: 'invalid-recycle-bin', message: 'Recycle bin data must be a list.' })
   for (const key of requiredArrays) {
     if (!Array.isArray(rawData[key])) {
       fatalErrors.push({
@@ -555,6 +561,27 @@ export function validateBackupData(
       createdAt: isString(item.createdAt) ? item.createdAt : '',
       updatedAt: isString(item.updatedAt) ? item.updatedAt : '',
     })
+  })
+
+  const deletedRaw = rawData.deletedResolutions === undefined ? [] : rawData.deletedResolutions as unknown[]
+  const deletedIds = new Set<string>()
+  deletedRaw.forEach((item, index) => {
+    if (!isRecord(item) || !isNonEmptyString(item.id) || !isValidIsoTimestamp(item.deletedAt) || !isRecord(item.resolution) || item.resolution.id !== item.id || !Array.isArray(item.entries) || !Array.isArray(item.linkedHabits)) {
+      recordIssues.push({ entityType: 'backup', index, code: 'invalid-deleted-resolution', message: `Recycle bin item #${index + 1} is invalid and will be skipped.` })
+      return
+    }
+    if (deletedIds.has(item.id)) {
+      recordIssues.push({ entityType: 'backup', index, recordId: item.id, code: 'duplicate-deleted-resolution', message: `Duplicate recycle bin item "${item.id}" was skipped.` })
+      return
+    }
+    const nested = validateBackupData({ format: BACKUP_FORMAT, version: SUPPORTED_BACKUP_VERSION,
+      resolutions: [item.resolution], entries: item.entries, habits: [], checkIns: [], reviews: [] })
+    if (!nested.valid || nested.recordIssues.length || item.entries.some(entry => !isRecord(entry) || entry.resolutionId !== item.id) || item.linkedHabits.some(habit => !isRecord(habit) || !isNonEmptyString(habit.id) || habit.resolutionId !== item.id)) {
+      fatalErrors.push({ entityType: 'backup', index, recordId: item.id, code: 'invalid-deleted-resolution', message: `Recycle bin item "${item.id}" contains invalid recovery data.` })
+      return
+    }
+    deletedIds.add(item.id)
+    collections.deletedResolutions?.push(item as unknown as DeletedResolution)
   })
 
   return {
