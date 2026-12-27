@@ -17,6 +17,7 @@ export function Layout() {
         <NavLink to="/" end className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}><NavIcon name="today" /><span>Today</span></NavLink>
         <NavLink to="/resolutions" className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}><NavIcon name="goals" /><span>Resolutions</span></NavLink>
         <NavLink to="/habits" className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}><NavIcon name="habits" /><span>Habits</span></NavLink>
+        <NavLink to="/planner" className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}><span>▦</span><span>Weekly planner</span></NavLink>
         <NavLink to="/coach" className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}><span>✦</span><span>Glop coach</span></NavLink>
         <NavLink to="/insights" className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}><span>◷</span><span>Insights</span></NavLink>
         <NavLink to="/reviews" className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}><span aria-hidden="true">✎</span><span>Reflections</span></NavLink>
@@ -27,7 +28,7 @@ export function Layout() {
       <div className="sidebar-footer">Your data stays on this device.</div>
       <button className="theme-toggle" onClick={() => setDark(value => !value)} aria-label="Toggle dark theme">{dark ? '☼ Light appearance' : '◐ Dark appearance'}</button>
     </aside>
-    <div className="workspace"><header className="mobile-header"><NavLink to="/" className="brand"><Glop size="small" /><strong>Resolve</strong></NavLink><nav aria-label="Main navigation" className="mobile-nav"><NavLink to="/" end>Today</NavLink><NavLink to="/resolutions">Resolutions</NavLink><NavLink to="/habits">Habits</NavLink><NavLink to="/coach">Coach</NavLink><NavLink to="/insights">Insights</NavLink></nav><button className="mobile-theme-toggle" onClick={() => setDark(value => !value)} aria-label="Toggle dark theme">◐</button></header>
+    <div className="workspace"><header className="mobile-header"><NavLink to="/" className="brand"><Glop size="small" /><strong>Resolve</strong></NavLink><nav aria-label="Main navigation" className="mobile-nav"><NavLink to="/" end>Today</NavLink><NavLink to="/resolutions">Resolutions</NavLink><NavLink to="/habits">Habits</NavLink><NavLink className="mobile-planner-link" to="/planner">Planner</NavLink><NavLink to="/coach">Coach</NavLink><NavLink to="/insights">Insights</NavLink></nav><button className="mobile-theme-toggle" onClick={() => setDark(value => !value)} aria-label="Toggle dark theme">◐</button></header>
       <main className="main-content"><div className="page-container"><Outlet /></div></main>
     </div>
     <div className="glop-buddy" aria-label="Glop says: One step at a time"><Glop size="small" /><span>One step at a time.</span></div>

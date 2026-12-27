@@ -55,6 +55,7 @@ export interface MergePlan {
   conflicts: ConflictItem[]
   invalidIssues: BackupValidationIssue[]
   summary: MergePlanSummary
+  plannerSettings?: import('./weeklyPlanner').WeeklyPlannerSettings
   deletedResolutions?: import('./types').DeletedResolution[]
 }
 
@@ -199,6 +200,7 @@ export function computeSnapshotDigest(snapshot: DatabaseSnapshot): string {
     checkIns: sortById(snapshot.checkIns),
     reviews: sortById(snapshot.reviews),
     deletedResolutions: sortById(snapshot.deletedResolutions ?? []),
+    plannerSettings: snapshot.plannerSettings ?? null,
   })
   let hash = 2166136261
   for (let i = 0; i < canonical.length; i += 1) {
@@ -429,6 +431,7 @@ export function buildMergePlan(
     invalidIssues,
     summary,
     deletedResolutions: validation.collections.deletedResolutions ?? [],
+    plannerSettings: validation.collections.plannerSettings,
   }
 }
 

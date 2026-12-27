@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie'
+import type { WeeklyPlannerSettings } from '../domain/weeklyPlanner'
 import { dailyHistory } from '../domain/recurrence'
 import type { CheckIn, DeletedResolution, Habit, ProgressEntry, Resolution, ResolutionReview } from '../domain/types'
 
@@ -9,6 +10,7 @@ export class ResolveDatabase extends Dexie {
   checkIns!: Table<CheckIn, string>
   reviews!: Table<ResolutionReview, string>
   deletedResolutions!: Table<DeletedResolution, string>
+  plannerSettings!: Table<WeeklyPlannerSettings & { id: string }, string>
 
   constructor() {
     super('resolve-database')
@@ -35,6 +37,7 @@ export class ResolveDatabase extends Dexie {
     }).upgrade(tx => tx.table<Habit>('habits').toCollection().modify(habit => {
       if (habit.scheduleHistory === undefined) habit.scheduleHistory = dailyHistory()
     }))
+    this.version(5).stores({ plannerSettings: 'id' })
     this.version(4).stores({ resolutions: 'id, archived, deadline', entries: 'id, resolutionId, date', habits: 'id, archived, resolutionId', checkIns: 'id, &[habitId+date], habitId, date', reviews: 'id, date', deletedResolutions: 'id, deletedAt' })
   }
 }

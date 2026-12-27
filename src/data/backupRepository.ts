@@ -47,15 +47,16 @@ export interface ApplyMergeResult {
 }
 
 export async function loadLocalSnapshot(): Promise<DatabaseSnapshot> {
-  const [resolutions, entries, habits, checkIns, reviews, deletedResolutions] = await Promise.all([
+  const [resolutions, entries, habits, checkIns, reviews, deletedResolutions, plannerSettings] = await Promise.all([
     db.resolutions.toArray(),
     db.entries.toArray(),
     db.habits.toArray(),
     db.checkIns.toArray(),
     db.reviews.toArray(),
     db.deletedResolutions.toArray(),
+    db.plannerSettings.get('weekly'),
   ])
-  return { resolutions, entries, habits, checkIns, reviews, deletedResolutions }
+  return { resolutions, entries, habits, checkIns, reviews, deletedResolutions, plannerSettings }
 }
 
 export async function exportBackupPayload(): Promise<ResolveBackupPayload> {
@@ -99,7 +100,7 @@ export async function applyBackupMergePlan(
 
   return db.transaction(
     'rw',
-    [db.resolutions, db.entries, db.habits, db.checkIns, db.reviews, db.deletedResolutions],
+    [db.resolutions, db.entries, db.habits, db.checkIns, db.reviews, db.deletedResolutions, db.plannerSettings],
     async () => {
       const currentSnapshot = await loadLocalSnapshot()
       if (computeSnapshotDigest(currentSnapshot) !== plan.snapshotDigest) {
@@ -184,6 +185,7 @@ export async function applyBackupMergePlan(
       if (validCheckIns.length > 0) await db.checkIns.bulkPut(validCheckIns)
       if (toPutReviews.length > 0) await db.reviews.bulkPut(toPutReviews)
       if (toPutDeleted.length) await db.deletedResolutions.bulkPut(toPutDeleted)
+      if (plan.plannerSettings && !currentSnapshot.plannerSettings) await db.plannerSettings.put({ ...plan.plannerSettings, id: 'weekly' })
 
       const appliedCounts = {
         resolutions: toPutResolutions.length,

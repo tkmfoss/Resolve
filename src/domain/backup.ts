@@ -1,3 +1,4 @@
+import { validatePlannerSettings, type WeeklyPlannerSettings } from './weeklyPlanner'
 import { readDependencyFields } from './dependencies'
 import { readMilestones } from './milestones'
 import { normalizeBreaks } from './breaks'
@@ -19,6 +20,7 @@ export interface ResolveBackupPayload {
   habits: Habit[]
   checkIns: CheckIn[]
   reviews: ResolutionReview[]
+  plannerSettings?: WeeklyPlannerSettings
   deletedResolutions?: DeletedResolution[]
 }
 
@@ -28,6 +30,7 @@ export interface DatabaseSnapshot {
   habits: Habit[]
   checkIns: CheckIn[]
   reviews: ResolutionReview[]
+  plannerSettings?: WeeklyPlannerSettings
   deletedResolutions?: DeletedResolution[]
 }
 
@@ -40,6 +43,7 @@ export interface BackupValidationIssue {
 }
 
 export interface ValidatedBackupCollections {
+  plannerSettings?: WeeklyPlannerSettings
   deletedResolutions?: DeletedResolution[]
   resolutions: Resolution[]
   entries: ProgressEntry[]
@@ -100,6 +104,7 @@ export function createBackupPayload(snapshot: DatabaseSnapshot, exportedAt = new
     checkIns: snapshot.checkIns,
     reviews: snapshot.reviews,
     deletedResolutions: snapshot.deletedResolutions ?? [],
+    plannerSettings: snapshot.plannerSettings,
   }
 }
 
@@ -147,6 +152,10 @@ export function validateBackupData(
     })
   }
 
+  if (rawData.plannerSettings !== undefined) {
+    try { validatePlannerSettings(rawData.plannerSettings as WeeklyPlannerSettings); collections.plannerSettings = rawData.plannerSettings as WeeklyPlannerSettings }
+    catch { fatalErrors.push({ entityType: 'backup', code: 'invalid-planner-settings', message: 'Invalid planner settings.' }) }
+  }
   const requiredArrays = ['resolutions', 'entries', 'habits', 'checkIns', 'reviews'] as const
   if (rawData.deletedResolutions !== undefined && !Array.isArray(rawData.deletedResolutions)) fatalErrors.push({ entityType: 'backup', code: 'invalid-recycle-bin', message: 'Recycle bin data must be a list.' })
   for (const key of requiredArrays) {
