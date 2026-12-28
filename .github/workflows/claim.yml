@@ -80,16 +80,34 @@ jobs:
               return;
             }
 
-            // 1. Author Priority Window (24 hours exclusive for the bug finder)
-            const isUpForGrabs = labels.includes('up-for-grabs') || labels.includes('good-first-issue');
+            // 1. Author Priority Window (24 hours exclusive for the bug finder from soc-s1 approval)
+            const isUpForGrabs = labels.includes('up-for-grabs') || labels.includes('good-first-issue') || labels.includes('good first issue');
             if (!isAuthorMaintainer && !isUpForGrabs && user.toLowerCase() !== issueAuthor.toLowerCase() && !isUserMaintainer) {
-              const issueAgeHours = (Date.now() - new Date(context.payload.issue.created_at).getTime()) / (1000 * 60 * 60);
-              if (issueAgeHours <= 24) {
-                const remainingHours = Math.max(1, Math.round(24 - issueAgeHours));
+              let priorityStartMs = new Date(context.payload.issue.created_at).getTime();
+              try {
+                const events = await github.paginate(github.rest.issues.listEvents, {
+                  ...context.repo,
+                  issue_number: issueNumber,
+                  per_page: 100
+                });
+                const socS1Events = events.filter(
+                  (ev) => ev.event === 'labeled' && ev.label && ev.label.name === 'soc-s1'
+                );
+                if (socS1Events.length > 0) {
+                  const latestLabelMs = Math.max(...socS1Events.map((ev) => new Date(ev.created_at).getTime()));
+                  priorityStartMs = Math.max(priorityStartMs, latestLabelMs);
+                }
+              } catch (err) {
+                console.log('Issue events lookup warning:', err.message);
+              }
+
+              const priorityAgeHours = (Date.now() - priorityStartMs) / (1000 * 60 * 60);
+              if (priorityAgeHours <= 24) {
+                const remainingHours = Math.max(1, Math.round(24 - priorityAgeHours));
                 await github.rest.issues.createComment({
                   ...context.repo,
                   issue_number: issueNumber,
-                  body: `🛡️ @${user} **Author Priority Active:** This issue was discovered and reported by @${issueAuthor}.\n\nIn FOSSSoC, the contributor who hunts and documents a defect has **24 hours of exclusive first rights** to claim it (~${remainingHours}h remaining).\n\nIf @${issueAuthor} does not claim it within 24 hours (or comments \`/pass\`), it will automatically open for the community!`
+                  body: `🛡️ @${user} **Author Priority Active:** This issue was discovered and reported by @${issueAuthor}.\n\nIn FOSSSoC, the contributor who hunts and documents a defect has **24 hours of exclusive first rights** after mentor approval (\`soc-s1\`) to claim it (~${remainingHours}h remaining).\n\nIf @${issueAuthor} does not claim it within 24 hours (or comments \`/pass\`), it will automatically open for the community!`
                 });
                 return;
               } else {
